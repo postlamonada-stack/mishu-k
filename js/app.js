@@ -1,0 +1,228 @@
+// Punto de entrada de Mishu-K PWA: Router, ?import=, instalación móvil, toasts y alertas
+import {
+  initStore,
+  getSettings,
+  getCartTotals,
+  getOrders,
+  getDueCelebrations,
+  decodeOrderFromParam,
+  decodeCelebrationFromParam,
+  formatCurrency
+} from './store.js';
+import { checkUpcomingAlerts } from './notifications.js';
+import { renderStorefront } from './ui-storefront.js';
+import { openCartDrawer, renderCheckout } from './ui-checkout.js';
+import { renderLookup, setLookupQuery } from './ui-lookup.js';
+import { renderAdmin, openMagicImportPreview } from './ui-admin.js';
+
+let currentView = 'store';
+let deferredInstallPrompt = null;
+const notifiedSet = new Set();
+
+function init() {
+  initStore();
+  bindGlobalChrome();
+  updateBadges();
+  navigate('store');
+  handleIncomingMagicLinks();
+  registerServiceWorker();
+  startAlertLoop();
+}
+
+const callbacks = {
+  navigate,
+  onCartUpdated: updateBadges,
+  onOrdersUpdated: updateBadges,
+  openCartOrCheckout: () => {
+    const totals = getCartTotals(getSettings());
+    if (totals.itemCount > 0) navigate('checkout');
+    else openCartDrawer(callbacks);
+  },
+  showToast
+};
+
+function navigate(view, opts = {}) {
+  currentView = view;
+  if (view === 'lookup' && opts.query) {
+    setLookupQuery(opts.query);
+  }
+
+  document.querySelectorAll('[data-nav]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.nav === view);
+  });
+
+  const main = document.getElementById('appMain');
+  if (!main) return;
+
+  if (view === 'store') renderStorefront(main, callbacks);
+  else if (view === 'checkout') renderCheckout(main, callbacks);
+  else if (view === 'lookup') renderLookup(main, callbacks);
+  else if (view === 'admin') renderAdmin(main, callbacks);
+
+  updateBadges();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function updateBadges() {
+  const settings = getSettings();
+  const cartTotals = getCartTotals(settings);
+  const pendingCount = getOrders().filter((o) => o.status === 'pending').length;
+  const dueCelCount = getDueCelebrations().filter((c) => c._isDue).length;
+  const adminBadgeCount = pendingCount + dueCelCount;
+
+  const cartBadge = document.getElementById('headerCartBadge');
+  if (cartBadge) cartBadge.textContent = String(cartTotals.itemCount);
+
+  const mbCartBadge = document.getElementById('mbCartBadge');
+  if (mbCartBadge) {
+    mbCartBadge.textContent = String(cartTotals.itemCount);
+    mbCartBadge.classList.toggle('hidden', cartTotals.itemCount === 0);
+  }
+
+  const adminBadge = document.getElementById('headerAdminBadge');
+  if (adminBadge) {
+    adminBadge.textContent = String(adminBadgeCount);
+    adminBadge.classList.toggle('hidden', adminBadgeCount === 0);
+  }
+
+  const mbAdminBadge = document.getElementById('mbAdminBadge');
+  if (mbAdminBadge) {
+    mbAdminBadge.textContent = String(adminBadgeCount);
+    mbAdminBadge.classList.toggle('hidden', adminBadgeCount === 0);
+  }
+
+  const floatPill = document.getElementById('floatingCartPill');
+  if (floatPill) {
+    const showPill = cartTotals.itemCount > 0 && currentView === 'store';
+    floatPill.classList.toggle('hidden', !showPill);
+    const label = document.getElementById('floatCartLabel');
+    const total = document.getElementById('floatCartTotal');
+    if (label) label.textContent = `Ver mi pedido · ${cartTotals.itemCount} ${cartTotals.itemCount === 1 ? 'producto' : 'productos'}`;
+    if (total) total.textContent = formatCurrency(cartTotals.subtotal);
+  }
+}
+
+function bindGlobalChrome() {
+  document.querySelectorAll('[data-nav]').forEach((btn) => {
+    btn.addEventListener('click', () => navigate(btn.dataset.nav));
+  });
+
+  document.getElementById('headerBrandBtn')?.addEventListener('click', () => navigate('store'));
+  document.getElementById('headerCartBtn')?.addEventListener('click', () => openCartDrawer(callbacks));
+  document.getElementById('mbCartBtn')?.addEventListener('click', () => openCartDrawer(callbacks));
+  document.getElementById('floatingCartPill')?.addEventListener('click', () => openCartDrawer(callbacks));
+
+  // Instalación PWA
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+  });
+
+  document.getElementById('installAppBtn')?.addEventListener('click', triggerInstall);
+  document.getElementById('footerInstallBtn')?.addEventListener('click', triggerInstall);
+}
+
+async function triggerInstall() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    if (choice.outcome === 'accepted') {
+      showToast('💙 ¡Gracias por instalar Mishu-K!', 'success');
+    }
+    return;
+  }
+
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop" id="instBg">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h3>📲 Instalar app Mishu-K gratis</h3>
+          <button class="modal-close" id="instClose">×</button>
+        </div>
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <img src="./assets/icon-192.png" alt="Icono Mishu-K" style="width:56px; height:56px; border-radius:14px; border:1px solid var(--border);">
+            <div>
+              <strong>Mishu-K · Coffee & Desserts</strong>
+              <p style="margin:2px 0 0; font-size:0.84rem; color:var(--muted);">Ábrela directo desde tu pantalla de inicio como una app real.</p>
+            </div>
+          </div>
+          <div style="background:var(--celeste-50); border:1px solid var(--border); border-radius:12px; padding:12px;">
+            <strong>🍏 En iPhone / iPad (Safari):</strong>
+            <ol style="margin:6px 0 0; padding-left:18px; font-size:0.86rem;">
+              <li>Toca el botón <strong>Compartir</strong> (cuadro con flecha hacia arriba).</li>
+              <li>Selecciona <strong>"Agregar a pantalla de inicio"</strong> y pulsa <strong>Agregar</strong>.</li>
+            </ol>
+          </div>
+          <div style="background:var(--celeste-50); border:1px solid var(--border); border-radius:12px; padding:12px;">
+            <strong>🤖 En Android (Chrome):</strong>
+            <ol style="margin:6px 0 0; padding-left:18px; font-size:0.86rem;">
+              <li>Toca el menú <strong>⋮</strong> (arriba a la derecha).</li>
+              <li>Pulsa <strong>"Instalar aplicación"</strong> o <strong>"Agregar a pantalla principal"</strong>.</li>
+            </ol>
+          </div>
+          <button class="btn btn-primary btn-block" id="instOk">¡Entendido! 💙</button>
+        </div>
+      </div>
+    </div>
+  `;
+  const close = () => { root.innerHTML = ''; };
+  root.querySelector('#instClose')?.addEventListener('click', close);
+  root.querySelector('#instOk')?.addEventListener('click', close);
+  root.querySelector('#instBg')?.addEventListener('click', (e) => { if (e.target.id === 'instBg') close(); });
+}
+
+function handleIncomingMagicLinks() {
+  const params = new URLSearchParams(window.location.search);
+  const impOrder = params.get('import');
+  const impCel = params.get('import_cel');
+
+  if (impOrder) {
+    const order = decodeOrderFromParam(impOrder);
+    if (order) {
+      openMagicImportPreview('order', order, callbacks);
+      history.replaceState({}, '', window.location.pathname);
+      return;
+    }
+  }
+  if (impCel) {
+    const cel = decodeCelebrationFromParam(impCel);
+    if (cel) {
+      openMagicImportPreview('cel', cel, callbacks);
+      history.replaceState({}, '', window.location.pathname);
+    }
+  }
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+function startAlertLoop() {
+  const run = () => {
+    const alerts = checkUpcomingAlerts(getOrders(), getDueCelebrations(), getSettings(), notifiedSet);
+    alerts.forEach((a) => showToast(`🔔 ${a.title}: ${a.body}`, 'info'));
+  };
+  setTimeout(run, 4000);
+  setInterval(run, 60000);
+}
+
+export function showToast(message, type = 'info') {
+  const wrap = document.getElementById('toastContainer');
+  if (!wrap) return;
+  const el = document.createElement('div');
+  el.className = `toast is-${type}`;
+  el.textContent = message;
+  wrap.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.25s ease';
+    setTimeout(() => el.remove(), 260);
+  }, 3400);
+}
+
+document.addEventListener('DOMContentLoaded', init);

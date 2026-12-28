@@ -1,0 +1,385 @@
+// Vista "Mi Perfil y Pedidos" (sin contraseña) + Fechas Especiales / Recordatorios del Cliente
+import { ORDER_STATUSES, PAYMENT_STATUSES, CELEBRATION_TYPES } from './data.js';
+import {
+  getSettings,
+  getOrders,
+  findOrdersByIdentifier,
+  getCelebrationsByCustomer,
+  saveCelebration,
+  deleteCelebration,
+  formatHumanDate,
+  formatCurrency,
+  formatMixSummary,
+  daysUntilNextOccurrence,
+  findCustomerByCedula
+} from './store.js';
+import {
+  downloadOrderICS,
+  downloadCelebrationICS,
+  buildCustomerOrderWhatsAppUrl,
+  buildCelebrationShareWhatsAppUrl
+} from './notifications.js';
+import { escapeHtml, escapeAttr } from './ui-storefront.js';
+
+let lookupQuery = '';
+
+export function setLookupQuery(q) {
+  lookupQuery = String(q || '').trim();
+}
+
+export function renderLookup(container, callbacks) {
+  const settings = getSettings();
+  const sampleCedulas = Array.from(
+    new Set(getOrders().map((o) => o.customer?.cedula).filter(Boolean))
+  ).slice(0, 3);
+
+  const orders = lookupQuery ? findOrdersByIdentifier(lookupQuery) : [];
+  const celebrations = lookupQuery ? getCelebrationsByCustomer(lookupQuery) : [];
+
+  container.innerHTML = `
+    <div class="container">
+      <div class="lookup-hero">
+        <div class="online-badge" style="background:#FFFFFF;">💙 Tu espacio en Mishu-K · Sin contraseñas</div>
+        <h2>Mi Perfil, Pedidos y Fechas Especiales</h2>
+        <p style="margin:0; color:#2B4C63; max-width:680px;">
+          Consulta el estado de tus entregas y guarda tus <strong>cumpleaños o aniversarios</strong> con tu cédula o WhatsApp para que Mishu-K te recuerde agendar con tiempo.
+        </p>
+
+        <form class="lookup-search-row" id="lookupForm">
+          <input
+            class="input"
+            type="text"
+            id="lookupInput"
+            placeholder="Escribe tu cédula (ej: 2200456789), WhatsApp o código MK-XXXX"
+            value="${escapeAttr(lookupQuery)}"
+          >
+          <button class="btn btn-primary" type="submit">Buscar mis datos</button>
+        </form>
+
+        ${sampleCedulas.length ? `
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px;">
+            <span style="font-size:0.78rem; font-weight:700; color:var(--muted);">Prueba rápida en este dispositivo:</span>
+            ${sampleCedulas.map((c) => `
+              <button type="button" class="mini-chip" data-sample-ced="${escapeAttr(c)}">${escapeHtml(c)}</button>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="lookup-grid">
+        <!-- Columna izquierda: Pedidos agendados -->
+        <section>
+          <div class="section-head">
+            <div>
+              <h2>🧁 Mis Pedidos Agendados</h2>
+              <p>${lookupQuery ? `Resultados para "${escapeHtml(lookupQuery)}"` : 'Busca con tu cédula o WhatsApp para ver el estado en vivo'}</p>
+            </div>
+          </div>
+
+          ${!lookupQuery ? `
+            <div class="empty-state">
+              <div class="emoji">🔎</div>
+              <h4>Ingresa tu cédula o WhatsApp arriba</h4>
+              <p>Al ser 100% online y sin cuentas complicadas, tus datos bastan para consultar tu pedido y tus fechas guardadas.</p>
+            </div>
+          ` : orders.length ? orders.map((o) => renderLookupOrderCard(o, settings)).join('') : `
+            <div class="empty-state">
+              <div class="emoji">📦</div>
+              <h4>No encontramos pedidos con "${escapeHtml(lookupQuery)}"</h4>
+              <p>Verifica tu número de cédula, WhatsApp o código <strong>MK-XXXX</strong>. Si pediste desde otro celular, también puedes escribirnos por WhatsApp.</p>
+            </div>
+          `}
+        </section>
+
+        <!-- Columna derecha: Fechas Especiales (Recordatorios de Mishu-K) -->
+        <section>
+          <div class="page-card">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0; font-family:var(--font-display); font-size:1.25rem;">🎂 Mis Fechas Especiales</h3>
+                <p style="margin:2px 0 0; font-size:0.84rem; color:var(--muted);">
+                  Cuéntanos tus celebraciones y te avisamos con anticipación para reservar tu postre.
+                </p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="addCelClientBtn">+ Guardar fecha</button>
+            </div>
+
+            ${lookupQuery && celebrations.length ? celebrations.map((c) => renderClientCelCard(c, settings)).join('') : `
+              <div class="empty-state" style="padding:24px 16px;">
+                <div class="emoji">🎉</div>
+                <h4>${lookupQuery ? 'Aún no tienes fechas guardadas' : 'Recordatorios personalizados'}</h4>
+                <p style="font-size:0.85rem;">Guarda cumpleaños, aniversarios o reuniones para que Mishu-K te escriba días antes y no te quedes sin cupo.</p>
+              </div>
+            `}
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+
+  container.querySelector('#lookupForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    lookupQuery = container.querySelector('#lookupInput').value.trim();
+    renderLookup(container, callbacks);
+  });
+
+  container.querySelectorAll('[data-sample-ced]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      lookupQuery = btn.dataset.sampleCed;
+      renderLookup(container, callbacks);
+    });
+  });
+
+  container.querySelectorAll('[data-ics-order]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const order = orders.find((o) => o.id === btn.dataset.icsOrder);
+      if (order) {
+        downloadOrderICS(order);
+        callbacks.showToast('📅 Recordatorio agregado a tu descarga (.ics)', 'success');
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-ics-cel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cel = celebrations.find((c) => c.id === btn.dataset.icsCel);
+      if (cel) {
+        downloadCelebrationICS(cel);
+        callbacks.showToast('📅 Recordatorio de celebración descargado (.ics)', 'success');
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-del-cel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      deleteCelebration(btn.dataset.delCel);
+      callbacks.onOrdersUpdated();
+      callbacks.showToast('Fecha especial eliminada', 'info');
+      renderLookup(container, callbacks);
+    });
+  });
+
+  container.querySelector('#addCelClientBtn')?.addEventListener('click', () => {
+    openClientCelebrationModal(lookupQuery, container, callbacks);
+  });
+}
+
+function renderLookupOrderCard(o, settings) {
+  const st = ORDER_STATUSES.find((s) => s.id === o.status) || ORDER_STATUSES[0];
+  const pay = PAYMENT_STATUSES.find((p) => p.id === o.paymentStatus) || PAYMENT_STATUSES[0];
+  const waUrl = buildCustomerOrderWhatsAppUrl(o, settings);
+  const stepNum = st.step || 0;
+
+  return `
+    <article class="order-card">
+      <div class="order-card-top">
+        <div>
+          <span class="order-code">#${o.code}</span>
+          <div style="font-size:0.84rem; color:var(--muted); font-weight:600;">
+            ${formatHumanDate(o.deliveryDate, true)} · ${o.timeSlot}
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <span class="status-pill" style="background:${st.bg}; color:${st.color};">${st.icon} ${st.label}</span>
+          <span class="status-pill" style="background:${pay.bg}; color:${pay.color};">${pay.label}</span>
+        </div>
+      </div>
+
+      ${o.status !== 'cancelled' ? `
+        <div class="progress-track">
+          <div class="progress-step ${stepNum >= 1 ? 'is-active' : ''}">
+            <div class="progress-bar-seg"></div>Recibido
+          </div>
+          <div class="progress-step ${stepNum >= 2 ? 'is-active' : ''}">
+            <div class="progress-bar-seg"></div>Agendado
+          </div>
+          <div class="progress-step ${stepNum >= 3 ? 'is-active' : ''}">
+            <div class="progress-bar-seg"></div>Preparando
+          </div>
+          <div class="progress-step ${stepNum >= 4 ? 'is-active' : ''}">
+            <div class="progress-bar-seg"></div>Entregado
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="font-size:0.86rem; margin-bottom:10px;">
+        ${(o.items || []).map((i) => {
+          const mx = formatMixSummary(i.mix);
+          return `<div style="margin-bottom:4px;">• <strong>${i.qty}x ${escapeHtml(i.name)}</strong>${mx ? ` <span style="color:var(--brand-600);">(${escapeHtml(mx)})</span>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</div>`;
+        }).join('')}
+        <div style="margin-top:8px; color:var(--muted);">
+          🛵 Domicilio: ${escapeHtml(o.address || '')}${o.sector ? `, ${escapeHtml(o.sector)}` : ''} · <strong>Total: ${formatCurrency(o.total)}</strong>
+        </div>
+      </div>
+
+      <div class="order-card-actions">
+        <a class="btn btn-whatsapp btn-sm" href="${waUrl}" target="_blank" rel="noopener">📲 Escribir por WhatsApp</a>
+        <button class="btn btn-secondary btn-sm" data-ics-order="${o.id}">📅 Calendario (.ics)</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderClientCelCard(cel, settings) {
+  const type = CELEBRATION_TYPES.find((t) => t.id === cel.type) || CELEBRATION_TYPES[0];
+  const info = daysUntilNextOccurrence(cel.date);
+  const waShare = buildCelebrationShareWhatsAppUrl(cel, settings);
+
+  return `
+    <div style="border:1.5px solid var(--border); background:var(--celeste-50); border-radius:14px; padding:12px 14px; margin-top:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div>
+          <strong style="font-family:var(--font-display); font-size:0.98rem;">${type.icon} ${escapeHtml(cel.title)}</strong>
+          <div style="font-size:0.82rem; color:var(--muted); font-weight:600;">
+            ${formatHumanDate(info.nextYmd)} · Faltan <strong>${info.days} días</strong>
+          </div>
+          ${cel.preferredProduct ? `<div style="font-size:0.8rem; color:var(--brand-700); margin-top:2px;">🧁 Idea: ${escapeHtml(cel.preferredProduct)}</div>` : ''}
+          <div style="font-size:0.76rem; color:var(--muted); margin-top:2px;">Avisar ${cel.notifyDaysBefore} días antes por ${cel.channel === 'email' ? 'correo' : 'WhatsApp'}</div>
+        </div>
+        <button type="button" data-del-cel="${cel.id}" style="border:0;background:none;color:var(--berry);cursor:pointer;font-size:1rem;" aria-label="Eliminar fecha">🗑️</button>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;">
+        <a class="btn btn-whatsapp btn-sm" href="${waShare}" target="_blank" rel="noopener">📲 Avisar a Mishu-K</a>
+        <button class="btn btn-secondary btn-sm" data-ics-cel="${cel.id}">📅 Mi calendario (.ics)</button>
+      </div>
+    </div>
+  `;
+}
+
+function openClientCelebrationModal(prefillQuery, container, callbacks) {
+  const existingCust = findCustomerByCedula(prefillQuery) || {};
+  const settings = getSettings();
+  const root = document.getElementById('modalRoot');
+
+  root.innerHTML = `
+    <div class="modal-backdrop" id="celModalBg">
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Guardar fecha especial">
+        <div class="modal-header">
+          <h3>🎂 Guardar fecha especial</h3>
+          <button class="modal-close" id="closeCelModal" aria-label="Cerrar">×</button>
+        </div>
+        <form id="clientCelForm" class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+          <p style="margin:0; font-size:0.86rem; color:var(--muted);">
+            Déjanos tu celebración y te recordaremos con anticipación para que asegures tu pedido en Mishu-K.
+          </p>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="ccType">Tipo de celebración</label>
+              <select class="select" id="ccType">
+                ${CELEBRATION_TYPES.map((t) => `<option value="${t.id}">${t.icon} ${t.label}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ccDate">Fecha *</label>
+              <input class="input" type="date" id="ccDate" required>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ccTitle">¿Qué celebramos? *</label>
+            <input class="input" type="text" id="ccTitle" placeholder="Ej: Cumpleaños de mi hermana, Aniversario..." required>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="ccDays">Avisarme con anticipación</label>
+              <select class="select" id="ccDays">
+                <option value="3">3 días antes</option>
+                <option value="7" selected>7 días antes</option>
+                <option value="15">15 días antes</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ccChannel">Medio preferido</label>
+              <select class="select" id="ccChannel">
+                <option value="whatsapp">WhatsApp</option>
+                <option value="email">Correo electrónico</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ccProduct">Postre o idea favorita (opcional)</label>
+            <input class="input" type="text" id="ccProduct" placeholder="Ej: Pastel Coquette celeste, Cuchareables...">
+          </div>
+
+          <hr style="border:0; border-top:1px solid var(--border); margin:4px 0;">
+
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="ccCedula">Tu cédula *</label>
+              <input class="input" type="text" id="ccCedula" inputmode="numeric" value="${escapeAttr(existingCust.cedula || (/^\d{6,}$/.test(prefillQuery) ? prefillQuery : ''))}" required>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ccName">Tu nombre *</label>
+              <input class="input" type="text" id="ccName" value="${escapeAttr(existingCust.name || '')}" required>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="ccWa">Tu WhatsApp *</label>
+              <input class="input" type="tel" id="ccWa" value="${escapeAttr(existingCust.whatsapp || '')}" placeholder="0991234567" required>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ccEmail">Tu correo (opcional)</label>
+              <input class="input" type="email" id="ccEmail" value="${escapeAttr(existingCust.email || '')}">
+            </div>
+          </div>
+
+          <button class="btn btn-primary btn-block" type="submit">Guardar mi fecha especial 💙</button>
+        </form>
+      </div>
+    </div>
+  `;
+
+  const close = () => { root.innerHTML = ''; };
+  root.querySelector('#closeCelModal')?.addEventListener('click', close);
+  root.querySelector('#celModalBg')?.addEventListener('click', (e) => {
+    if (e.target.id === 'celModalBg') close();
+  });
+
+  root.querySelector('#clientCelForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const saved = saveCelebration({
+      type: root.querySelector('#ccType').value,
+      date: root.querySelector('#ccDate').value,
+      title: root.querySelector('#ccTitle').value.trim(),
+      notifyDaysBefore: Number(root.querySelector('#ccDays').value),
+      channel: root.querySelector('#ccChannel').value,
+      preferredProduct: root.querySelector('#ccProduct').value.trim(),
+      customer: {
+        cedula: root.querySelector('#ccCedula').value.replace(/\D/g, ''),
+        name: root.querySelector('#ccName').value.trim(),
+        whatsapp: root.querySelector('#ccWa').value.trim(),
+        email: root.querySelector('#ccEmail').value.trim()
+      }
+    });
+
+    lookupQuery = saved.customer.cedula || saved.customer.whatsapp;
+    callbacks.onOrdersUpdated();
+    callbacks.showToast('🎉 ¡Fecha guardada! También puedes enviarla a Mishu-K por WhatsApp.', 'success');
+
+    // Mostrar confirmación rápida con link de WhatsApp
+    const waShare = buildCelebrationShareWhatsAppUrl(saved, settings);
+    root.innerHTML = `
+      <div class="modal-backdrop" id="celOkBg">
+        <div class="modal-panel" style="padding:28px; text-align:center;">
+          <div style="font-size:2.4rem; margin-bottom:8px;">🎂💙</div>
+          <h3 style="margin:0 0 6px; font-family:var(--font-display);">¡Fecha especial guardada!</h3>
+          <p style="color:var(--muted); font-size:0.9rem; margin:0 0 18px;">
+            Envíasela a Mishu-K en 1 toque para que ella también la tenga en su lista de recordatorios.
+          </p>
+          <a class="btn btn-whatsapp btn-block" href="${waShare}" target="_blank" rel="noopener" style="margin-bottom:10px;">
+            📲 Compartir a Mishu-K por WhatsApp
+          </a>
+          <button class="btn btn-secondary btn-block" id="celOkDone">Listo</button>
+        </div>
+      </div>
+    `;
+    root.querySelector('#celOkDone')?.addEventListener('click', () => {
+      close();
+      renderLookup(container, callbacks);
+    });
+  });
+}
