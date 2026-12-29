@@ -1,9 +1,12 @@
-// Vista "Mi Perfil y Pedidos" (sin contraseña) + Fechas Especiales / Recordatorios del Cliente
+// Vista "Mis Pedidos" v2: privacidad estricta, Tarjeta de Fidelidad (15 pedidos) y subida de Comprobante 2 (saldo 50%)
 import { ORDER_STATUSES, PAYMENT_STATUSES, CELEBRATION_TYPES } from './data.js';
 import {
   getSettings,
   getOrders,
+  updateOrder,
+  compressImageFile,
   findOrdersByIdentifier,
+  getCustomerLoyalty,
   getCelebrationsByCustomer,
   saveCelebration,
   deleteCelebration,
@@ -35,14 +38,15 @@ export function renderLookup(container, callbacks) {
 
   const orders = lookupQuery ? findOrdersByIdentifier(lookupQuery) : [];
   const celebrations = lookupQuery ? getCelebrationsByCustomer(lookupQuery) : [];
+  const loyalty = lookupQuery ? getCustomerLoyalty(lookupQuery, settings) : null;
 
   container.innerHTML = `
     <div class="container">
       <div class="lookup-hero">
-        <div class="online-badge" style="background:#FFFFFF;">💙 Tu espacio en Mishu-K · Sin contraseñas</div>
-        <h2>Mi Perfil, Pedidos y Fechas Especiales</h2>
+        <div class="online-badge" style="background:#FFFFFF;">🔒 Espacio privado · Solo ves tus propios pedidos</div>
+        <h2>Mi Perfil, Fidelidad y Fechas Especiales</h2>
         <p style="margin:0; color:#2B4C63; max-width:680px;">
-          Consulta el estado de tus entregas y guarda tus <strong>cumpleaños o aniversarios</strong> con tu cédula o WhatsApp para que Mishu-K te recuerde agendar con tiempo.
+          Consulta tus pedidos, sube el <strong>comprobante de tu saldo restante (50%)</strong>, revisa tu <strong>tarjeta de fidelidad</strong> y guarda celebraciones con tu cédula o WhatsApp.
         </p>
 
         <form class="lookup-search-row" id="lookupForm">
@@ -66,6 +70,8 @@ export function renderLookup(container, callbacks) {
         ` : ''}
       </div>
 
+      ${loyalty && loyalty.count > 0 ? renderLoyaltyCard(loyalty) : ''}
+
       <div class="lookup-grid">
         <!-- Columna izquierda: Pedidos agendados -->
         <section>
@@ -80,25 +86,25 @@ export function renderLookup(container, callbacks) {
             <div class="empty-state">
               <div class="emoji">🔎</div>
               <h4>Ingresa tu cédula o WhatsApp arriba</h4>
-              <p>Al ser 100% online y sin cuentas complicadas, tus datos bastan para consultar tu pedido y tus fechas guardadas.</p>
+              <p>Por privacidad, cada cliente solo puede ver sus propios pedidos y sus sellos de fidelidad.</p>
             </div>
           ` : orders.length ? orders.map((o) => renderLookupOrderCard(o, settings)).join('') : `
             <div class="empty-state">
               <div class="emoji">📦</div>
               <h4>No encontramos pedidos con "${escapeHtml(lookupQuery)}"</h4>
-              <p>Verifica tu número de cédula, WhatsApp o código <strong>MK-XXXX</strong>. Si pediste desde otro celular, también puedes escribirnos por WhatsApp.</p>
+              <p>Verifica tu número de cédula, WhatsApp o código <strong>MK-XXXX</strong>.</p>
             </div>
           `}
         </section>
 
-        <!-- Columna derecha: Fechas Especiales (Recordatorios de Mishu-K) -->
+        <!-- Columna derecha: Fechas Especiales -->
         <section>
           <div class="page-card">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
               <div>
                 <h3 style="margin:0; font-family:var(--font-display); font-size:1.25rem;">🎂 Mis Fechas Especiales</h3>
                 <p style="margin:2px 0 0; font-size:0.84rem; color:var(--muted);">
-                  Cuéntanos tus celebraciones y te avisamos con anticipación para reservar tu postre.
+                  Te recordamos antes de cada cumpleaños o aniversario para reservar tu postre.
                 </p>
               </div>
               <button class="btn btn-primary btn-sm" id="addCelClientBtn">+ Guardar fecha</button>
@@ -108,7 +114,7 @@ export function renderLookup(container, callbacks) {
               <div class="empty-state" style="padding:24px 16px;">
                 <div class="emoji">🎉</div>
                 <h4>${lookupQuery ? 'Aún no tienes fechas guardadas' : 'Recordatorios personalizados'}</h4>
-                <p style="font-size:0.85rem;">Guarda cumpleaños, aniversarios o reuniones para que Mishu-K te escriba días antes y no te quedes sin cupo.</p>
+                <p style="font-size:0.85rem;">Guarda cumpleaños, aniversarios o reuniones para que Mishu-K te avise días antes.</p>
               </div>
             `}
           </div>
@@ -127,6 +133,23 @@ export function renderLookup(container, callbacks) {
     btn.addEventListener('click', () => {
       lookupQuery = btn.dataset.sampleCed;
       renderLookup(container, callbacks);
+    });
+  });
+
+  container.querySelectorAll('[data-receipt2-input]').forEach((input) => {
+    input.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const orderId = input.dataset.receipt2Input;
+      try {
+        const dataUrl = await compressImageFile(file, 640, 0.72);
+        updateOrder(orderId, { paymentReceipt2: dataUrl, paymentStatus: 'paid', balanceDue: 0 });
+        callbacks.onOrdersUpdated();
+        callbacks.showToast('🧾 ¡Comprobante del saldo cargado! Gracias 💙', 'success');
+        renderLookup(container, callbacks);
+      } catch {
+        callbacks.showToast('No pudimos leer esa imagen. Prueba JPG o PNG.', 'warn');
+      }
     });
   });
 
@@ -164,11 +187,47 @@ export function renderLookup(container, callbacks) {
   });
 }
 
+function renderLoyaltyCard(loyalty) {
+  const dots = [];
+  for (let i = 1; i <= loyalty.goal; i++) {
+    const filled = i <= loyalty.stamps;
+    const isLast = i === loyalty.goal;
+    dots.push(`
+      <div class="stamp-dot ${filled ? 'is-filled' : ''} ${isLast ? 'is-reward' : ''}" title="Sello ${i} de ${loyalty.goal}">
+        ${isLast ? '🎁' : filled ? '🐱' : i}
+      </div>
+    `);
+  }
+
+  return `
+    <section class="loyalty-card" aria-label="Tarjeta de fidelidad Mishu-K">
+      <div class="loyalty-head">
+        <div>
+          <h3>🐱💙 Tarjeta de Fidelidad Mishu-K</h3>
+          <p style="margin:2px 0 0; font-size:0.86rem; color:#2B4C63;">
+            ${loyalty.rewardReady
+              ? '<strong>🎉 ¡FELICIDADES!</strong> Ya ganaste 1 cuchareable o postre pequeño gratis.'
+              : `Llevas <strong>${loyalty.stamps} / ${loyalty.goal}</strong> sellos (te faltan <strong>${loyalty.remaining}</strong> pedidos para tu premio).`}
+          </p>
+        </div>
+        <span class="status-pill" style="background:#FFFFFF; color:var(--brand-700); border:1.5px solid var(--border-strong);">
+          ${loyalty.count} pedidos totales
+        </span>
+      </div>
+      <div class="stamp-grid">${dots.join('')}</div>
+      <p style="margin:0; font-size:0.78rem; color:var(--muted);">
+        * Premio: 1 cuchareable o postre pequeño gratis. <strong>Canjeable únicamente cuando haya disponibilidad.</strong>
+      </p>
+    </section>
+  `;
+}
+
 function renderLookupOrderCard(o, settings) {
   const st = ORDER_STATUSES.find((s) => s.id === o.status) || ORDER_STATUSES[0];
   const pay = PAYMENT_STATUSES.find((p) => p.id === o.paymentStatus) || PAYMENT_STATUSES[0];
   const waUrl = buildCustomerOrderWhatsAppUrl(o, settings);
   const stepNum = st.step || 0;
+  const needsBalance = Number(o.balanceDue || 0) > 0 && !o.paymentReceipt2 && o.status !== 'cancelled';
 
   return `
     <article class="order-card">
@@ -187,18 +246,10 @@ function renderLookupOrderCard(o, settings) {
 
       ${o.status !== 'cancelled' ? `
         <div class="progress-track">
-          <div class="progress-step ${stepNum >= 1 ? 'is-active' : ''}">
-            <div class="progress-bar-seg"></div>Recibido
-          </div>
-          <div class="progress-step ${stepNum >= 2 ? 'is-active' : ''}">
-            <div class="progress-bar-seg"></div>Agendado
-          </div>
-          <div class="progress-step ${stepNum >= 3 ? 'is-active' : ''}">
-            <div class="progress-bar-seg"></div>Preparando
-          </div>
-          <div class="progress-step ${stepNum >= 4 ? 'is-active' : ''}">
-            <div class="progress-bar-seg"></div>Entregado
-          </div>
+          <div class="progress-step ${stepNum >= 1 ? 'is-active' : ''}"><div class="progress-bar-seg"></div>Recibido</div>
+          <div class="progress-step ${stepNum >= 2 ? 'is-active' : ''}"><div class="progress-bar-seg"></div>Agendado</div>
+          <div class="progress-step ${stepNum >= 3 ? 'is-active' : ''}"><div class="progress-bar-seg"></div>Preparando</div>
+          <div class="progress-step ${stepNum >= 4 ? 'is-active' : ''}"><div class="progress-bar-seg"></div>Entregado</div>
         </div>
       ` : ''}
 
@@ -209,8 +260,25 @@ function renderLookupOrderCard(o, settings) {
         }).join('')}
         <div style="margin-top:8px; color:var(--muted);">
           🛵 Domicilio: ${escapeHtml(o.address || '')}${o.sector ? `, ${escapeHtml(o.sector)}` : ''} · <strong>Total: ${formatCurrency(o.total)}</strong>
+          ${Number(o.balanceDue || 0) > 0 ? `<br><span style="color:#A86407; font-weight:700;">Saldo restante por transferir: ${formatCurrency(o.balanceDue)} (los gatitos no tienen sueltos 🐱)</span>` : ''}
         </div>
       </div>
+
+      ${needsBalance ? `
+        <label class="upload-drop" style="margin-bottom:10px;">
+          <span style="font-size:1.3rem;">🧾</span>
+          <div class="upload-drop-info">
+            <strong>Subir comprobante del saldo restante (${formatCurrency(o.balanceDue)})</strong>
+            <small>Completa tu pago antes de la entrega</small>
+          </div>
+          <input type="file" accept="image/*" class="sr-only" data-receipt2-input="${o.id}">
+        </label>
+      ` : o.paymentReceipt2 ? `
+        <div style="display:flex; align-items:center; gap:10px; background:var(--mint-bg); border-radius:10px; padding:8px 10px; margin-bottom:10px; font-size:0.82rem; color:#16794C; font-weight:700;">
+          <img src="${o.paymentReceipt2}" alt="Comprobante 2" style="width:40px; height:40px; border-radius:7px; object-fit:cover;">
+          <span>✅ Comprobante de saldo subido correctamente</span>
+        </div>
+      ` : ''}
 
       <div class="order-card-actions">
         <a class="btn btn-whatsapp btn-sm" href="${waUrl}" target="_blank" rel="noopener">📲 Escribir por WhatsApp</a>
@@ -274,12 +342,10 @@ function openClientCelebrationModal(prefillQuery, container, callbacks) {
               <input class="input" type="date" id="ccDate" required>
             </div>
           </div>
-
           <div class="field-group">
             <label class="field-label" for="ccTitle">¿Qué celebramos? *</label>
             <input class="input" type="text" id="ccTitle" placeholder="Ej: Cumpleaños de mi hermana, Aniversario..." required>
           </div>
-
           <div class="form-grid-2">
             <div class="field-group">
               <label class="field-label" for="ccDays">Avisarme con anticipación</label>
@@ -297,14 +363,11 @@ function openClientCelebrationModal(prefillQuery, container, callbacks) {
               </select>
             </div>
           </div>
-
           <div class="field-group">
             <label class="field-label" for="ccProduct">Postre o idea favorita (opcional)</label>
             <input class="input" type="text" id="ccProduct" placeholder="Ej: Pastel Coquette celeste, Cuchareables...">
           </div>
-
           <hr style="border:0; border-top:1px solid var(--border); margin:4px 0;">
-
           <div class="form-grid-2">
             <div class="field-group">
               <label class="field-label" for="ccCedula">Tu cédula *</label>
@@ -315,7 +378,6 @@ function openClientCelebrationModal(prefillQuery, container, callbacks) {
               <input class="input" type="text" id="ccName" value="${escapeAttr(existingCust.name || '')}" required>
             </div>
           </div>
-
           <div class="form-grid-2">
             <div class="field-group">
               <label class="field-label" for="ccWa">Tu WhatsApp *</label>
@@ -326,7 +388,6 @@ function openClientCelebrationModal(prefillQuery, container, callbacks) {
               <input class="input" type="email" id="ccEmail" value="${escapeAttr(existingCust.email || '')}">
             </div>
           </div>
-
           <button class="btn btn-primary btn-block" type="submit">Guardar mi fecha especial 💙</button>
         </form>
       </div>
@@ -360,7 +421,6 @@ function openClientCelebrationModal(prefillQuery, container, callbacks) {
     callbacks.onOrdersUpdated();
     callbacks.showToast('🎉 ¡Fecha guardada! También puedes enviarla a Mishu-K por WhatsApp.', 'success');
 
-    // Mostrar confirmación rápida con link de WhatsApp
     const waShare = buildCelebrationShareWhatsAppUrl(saved, settings);
     root.innerHTML = `
       <div class="modal-backdrop" id="celOkBg">

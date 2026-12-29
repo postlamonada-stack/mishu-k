@@ -1,4 +1,5 @@
-// Notificaciones del navegador, sonido suave, mensajes personalizados WhatsApp/Email y archivos .ics
+// Notificaciones v2: sonido ¡Miau!, WhatsApp, saldo 50%, aviso de stock, cotización y resumen de mañana
+import { PRODUCTS } from './data.js';
 import {
   formatHumanDate,
   formatCurrency,
@@ -7,21 +8,21 @@ import {
   buildCelebrationImportUrl,
   parseLocalDate,
   todayYMD,
-  daysUntilNextOccurrence
+  addDaysYMD,
+  daysUntilNextOccurrence,
+  getProductStock,
+  getTomorrowOrders
 } from './store.js';
 
 export function formatWhatsAppNumber(raw, defaultCode = '593') {
   let digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
-  // Si ingresaron 59309XXXXXXXX quitar el 0 redundante
   if (digits.startsWith(`${defaultCode}0`) && digits.length >= defaultCode.length + 10) {
     digits = defaultCode + digits.slice(defaultCode.length + 1);
   }
-  // Si es número local de 10 dígitos empezando con 0 (ej: 0981147393)
   if (digits.startsWith('0') && digits.length === 10) {
     digits = defaultCode + digits.slice(1);
   }
-  // Si son 9 dígitos locales (ej: 981147393)
   if (digits.length === 9 && digits.startsWith('9')) {
     digits = defaultCode + digits;
   }
@@ -60,7 +61,7 @@ export function playGentleChime() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const notes = [587.33, 880.0]; // D5 -> A5 campanita dulce
+    const notes = [587.33, 880.0];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -76,7 +77,47 @@ export function playGentleChime() {
       osc.stop(start + 0.4);
     });
   } catch {
-    // Silencioso si el navegador bloquea autoplay
+    // Silencioso
+  }
+}
+
+// Pequeño "Miau" + campanita dulce al confirmar pedido
+export function playMeowChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    // Glissando gatito dulce
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.11);
+    osc.frequency.exponentialRampToValueAtTime(540, now + 0.28);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.09, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.31);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.34);
+
+    // Campanita final
+    const bell = ctx.createOscillator();
+    const bGain = ctx.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(1046.5, now + 0.26);
+    bGain.gain.setValueAtTime(0.001, now + 0.26);
+    bGain.gain.exponentialRampToValueAtTime(0.07, now + 0.29);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    bell.connect(bGain);
+    bGain.connect(ctx.destination);
+    bell.start(now + 0.26);
+    bell.stop(now + 0.68);
+  } catch {
+    // Silencioso
   }
 }
 
@@ -86,8 +127,10 @@ export function formatItemsText(items) {
       const mixText = formatMixSummary(item.mix);
       const details = [
         item.sizeLabel,
-        item.flavor ? `Sabor: ${item.flavor}` : '',
+        item.flavor ? `Bizcocho: ${item.flavor}` : '',
         item.filling ? `Relleno: ${item.filling}` : '',
+        item.cakeColor ? `Color/detalle: ${item.cakeColor}` : '',
+        item.forWhom ? `Para: ${item.forWhom}` : '',
         mixText ? `Mix: ${mixText}` : '',
         item.extra ? `Extra: ${item.extra}` : '',
         item.dedication ? `Dedicatoria: "${item.dedication}"` : '',
@@ -108,6 +151,9 @@ export function renderTemplate(template, orderOrContext) {
     const firstDed = (ctx.items.find((i) => i.dedication)?.dedication) || 'Sin dedicatoria';
     const hora = ctx.exactTime ? `${ctx.timeSlot} (aprox. ${ctx.exactTime})` : (ctx.timeSlot || '');
     const direccion = [ctx.address, ctx.sector].filter(Boolean).join(', ') || 'El Coca';
+    const total = Number(ctx.total || 0);
+    const deposit = Number(ctx.depositAmount || total * 0.5);
+    const balance = ctx.balanceDue !== undefined ? Number(ctx.balanceDue) : Math.max(0, total - deposit);
     vars = {
       cliente: ctx.customer?.name || 'cliente',
       codigo: ctx.code || '',
@@ -117,7 +163,11 @@ export function renderTemplate(template, orderOrContext) {
       dedicatoria: firstDed,
       direccion,
       modalidad: 'Entrega a domicilio en El Coca',
-      total: formatCurrency(ctx.total || 0)
+      total: formatCurrency(total),
+      abono: formatCurrency(deposit),
+      saldo: formatCurrency(balance),
+      depositante: ctx.depositorName || ctx.customer?.name || '',
+      para_quien: ctx.forWhom || (ctx.items.find((i) => i.forWhom)?.forWhom) || ''
     };
   } else {
     vars = ctx;
@@ -130,21 +180,30 @@ export function buildCustomerOrderWhatsAppUrl(order, settings) {
   const businessPhone = formatWhatsAppNumber(settings.whatsapp, settings.countryCode || '593');
   const importUrl = buildImportUrl(order);
   const hora = order.exactTime ? `${order.timeSlot} (preferencia ${order.exactTime})` : order.timeSlot;
+  const hasRef = Boolean(order.referencePhoto || order.hasRefPhotoFlag || (order.items || []).some((i) => i.referencePhoto));
+  const hasComp = Boolean(order.paymentReceipt1 || order.hasReceipt1Flag);
+
   const lines = [
-    `¡Hola *Mishu-K*! 💙 Quiero agendar este pedido:`,
+    `¡Hola *Mishu-K*! 🐱💙 Quiero agendar este pedido:`,
     ``,
     `🧾 *Pedido #${order.code}*`,
     `📅 *Fecha:* ${formatHumanDate(order.deliveryDate, true)}${order.isSpecialDay ? ' (día bajo coordinación)' : ''}`,
     `⏰ *Horario:* ${hora}`,
     `🛵 *Entrega a domicilio (El Coca):* ${order.address}${order.sector ? `, ${order.sector}` : ''}`,
     order.reference ? `📍 *Referencia:* ${order.reference}` : '',
+    order.forWhom ? `🎂 *¿Para quién es?:* ${order.forWhom}` : '',
     ``,
     `🧁 *Detalle del pedido:*`,
     formatItemsText(order.items),
     ``,
     `💵 *Subtotal:* ${formatCurrency(order.subtotal)}`,
     `🛵 *Envío El Coca:* ${formatCurrency(order.deliveryFee)}`,
-    `💰 *Total estimado:* ${formatCurrency(order.total)}`,
+    `💰 *Total:* ${formatCurrency(order.total)}`,
+    order.depositAmount > 0 && order.balanceDue > 0
+      ? `✅ *Abono 50% para separar:* ${formatCurrency(order.depositAmount)} · *Saldo antes de entrega:* ${formatCurrency(order.balanceDue)}`
+      : `✅ *Pago total (100%):* ${formatCurrency(order.total)}`,
+    order.depositorName ? `🏦 *Nombre de quien deposita:* ${order.depositorName}` : '',
+    (hasRef || hasComp) ? `📎 *Adjunté ${[hasRef ? 'foto de referencia' : '', hasComp ? 'comprobante de pago' : ''].filter(Boolean).join(' y ')} en la app (también te lo envío por aquí).*` : '',
     ``,
     `👤 *Mis datos:*`,
     `Nombre: ${order.customer?.name || ''}`,
@@ -158,6 +217,25 @@ export function buildCustomerOrderWhatsAppUrl(order, settings) {
   ].filter(Boolean);
 
   return `https://wa.me/${businessPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
+export function buildWhatsAppQuoteUrl(topic, settings) {
+  const businessPhone = formatWhatsAppNumber(settings.whatsapp, settings.countryCode || '593');
+  const text = `¡Hola *Mishu-K*! 💙 Me gustaría consultar / cotizar: *${topic}*. ¿Me ayudas con precios y disponibilidad?`;
+  return `https://wa.me/${businessPhone}?text=${encodeURIComponent(text)}`;
+}
+
+export function buildStockBroadcastMessage(settings) {
+  const available = PRODUCTS.filter((p) => p.trackStock).map((p) => {
+    const qty = getProductStock(p.id) ?? 0;
+    return qty > 0 ? `• ${p.name}: *${qty} disp.*` : null;
+  }).filter(Boolean);
+
+  const lista = available.length
+    ? available.join('\n')
+    : '• Estamos preparando nueva hornada, ¡escríbenos para reservar!';
+
+  return renderTemplate(settings.templates.stock_available, { lista });
 }
 
 export function buildCelebrationShareWhatsAppUrl(cel, settings) {
@@ -193,7 +271,7 @@ export function buildEmailNotificationUrl(email, subject, body) {
   return `mailto:${encodeURIComponent(email || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
-// ---------- Generador de Calendario .ICS (alarma nativa en iPhone y Android) ----------
+// ---------- Generador de Calendario .ICS ----------
 function pad2(n) {
   return String(n).padStart(2, '0');
 }
@@ -221,9 +299,10 @@ export function downloadOrderICS(order) {
   const desc = [
     formatItemsText(order.items),
     `Total: ${formatCurrency(order.total)}`,
+    order.balanceDue > 0 ? `Saldo pendiente: ${formatCurrency(order.balanceDue)}` : '',
     `Cliente: ${order.customer?.name || ''} (${order.customer?.whatsapp || ''})`,
     `Domicilio: ${order.address || ''} ${order.sector || ''}`
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 
   const ics = [
     'BEGIN:VCALENDAR',
@@ -295,11 +374,12 @@ export function downloadCelebrationICS(cel) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// ---------- Chequeo periódico de alertas ----------
+// ---------- Chequeo periódico de alertas (incluye resumen de mañana) ----------
 export function checkUpcomingAlerts(orders, celebrations, settings, notifiedSet) {
   if (!settings.notificationsEnabled) return [];
   const alerts = [];
   const today = todayYMD();
+  const tomorrow = addDaysYMD(today, 1);
 
   orders.forEach((o) => {
     if (o.deliveryDate === today && !['delivered', 'cancelled'].includes(o.status)) {
@@ -312,6 +392,17 @@ export function checkUpcomingAlerts(orders, celebrations, settings, notifiedSet)
       }
     }
   });
+
+  const tomOrders = getTomorrowOrders();
+  if (tomOrders.length > 0) {
+    const key = `tomorrow-digest-${tomorrow}`;
+    if (!notifiedSet.has(key)) {
+      notifiedSet.add(key);
+      const msg = `Tienes ${tomOrders.length} pedido${tomOrders.length === 1 ? '' : 's'} para mañana (${formatHumanDate(tomorrow)}). ¡Revisa insumos!`;
+      sendBrowserNotification('📦 Resumen de mañana · Mishu-K', msg, key);
+      alerts.push({ type: 'tomorrow', title: 'Pedidos de mañana', body: msg });
+    }
+  }
 
   celebrations.forEach((c) => {
     const info = daysUntilNextOccurrence(c.date);

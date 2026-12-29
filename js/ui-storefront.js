@@ -1,4 +1,4 @@
-// Storefront principal de Mishu-K + Modal de personalización tipo Smart Roll mejorado
+// Storefront v2 de Mishu-K: menú real, stock en vivo, alérgenos, pasteles con foto y reseñas moderadas
 import {
   CATEGORIES,
   PRODUCTS,
@@ -7,11 +7,18 @@ import {
 } from './data.js';
 import {
   getSettings,
+  getEffectiveProduct,
+  getProductStock,
+  getCartQtyForProduct,
   getNextOpenDate,
   formatHumanDate,
   formatCurrency,
-  addToCart
+  addToCart,
+  compressImageFile,
+  getApprovedReviews,
+  submitReview
 } from './store.js';
+import { buildWhatsAppQuoteUrl } from './notifications.js';
 
 let state = {
   heroIndex: 0,
@@ -24,9 +31,12 @@ let state = {
 export function renderStorefront(container, callbacks) {
   const settings = getSettings();
   const nextDate = getNextOpenDate(settings);
-  const popularProducts = PRODUCTS.filter((p) => p.popular).slice(0, 4);
-
-  const filtered = getFilteredProducts();
+  const popularProducts = PRODUCTS
+    .filter((p) => p.popular && !p.comingSoon)
+    .slice(0, 4)
+    .map((p) => getEffectiveProduct(p, settings));
+  const filtered = getFilteredProducts(settings);
+  const approvedReviews = getApprovedReviews();
 
   container.innerHTML = `
     <div class="container">
@@ -64,20 +74,24 @@ export function renderStorefront(container, callbacks) {
         </div>
       </section>
 
-      <!-- Barra informativa NO BLOQUEANTE (100% Online · Domicilio El Coca) -->
+      <!-- Barra informativa NO BLOQUEANTE con horarios reales -->
       <section class="schedule-strip" aria-label="Información de entregas">
         <div class="schedule-items">
           <div class="schedule-item">
             <span class="dot-live"></span>
-            <span><strong>100% Tienda Online</strong> · Domicilio en El Coca</span>
+            <span><strong>100% Tienda Online</strong> · El Coca</span>
           </div>
           <div class="schedule-item">
-            <span>⏰</span>
-            <span>Vie – Dom · 1:00 pm a 5:00 pm</span>
+            <span>🎂</span>
+            <span>Pasteles: <strong>8:00 am – 3:00 pm</strong></span>
+          </div>
+          <div class="schedule-item">
+            <span>🥄</span>
+            <span>Cuchareables: <strong>1:00 pm – 4:30 pm</strong></span>
           </div>
           <div class="schedule-item">
             <span>📅</span>
-            <span>Próxima entrega: <strong>${formatHumanDate(nextDate)}</strong></span>
+            <span>Próximo día regular: <strong>${formatHumanDate(nextDate)}</strong></span>
           </div>
         </div>
         <button class="btn btn-secondary btn-sm" id="stripAgendaBtn">Agendar fecha →</button>
@@ -88,7 +102,7 @@ export function renderStorefront(container, callbacks) {
         <div class="section-head">
           <div>
             <h2>¿Qué te provoca hoy?</h2>
-            <p>Explora libremente y arma tu pedido con tu mensaje personalizado</p>
+            <p>Explora libremente, revisa stock en vivo e ingredientes/alérgenos de cada postre</p>
           </div>
         </div>
         <div class="category-strip">
@@ -103,7 +117,7 @@ export function renderStorefront(container, callbacks) {
         </div>
       </section>
 
-      <!-- Los más pedidos (4 tarjetas completas) -->
+      <!-- Los más pedidos -->
       <section aria-label="Los más pedidos">
         <div class="section-head">
           <div>
@@ -121,7 +135,7 @@ export function renderStorefront(container, callbacks) {
         <div class="section-head">
           <div>
             <h2>Nuestro Menú</h2>
-            <p>Toca cualquier dulce para elegir tamaño, sabores y tu dedicatoria</p>
+            <p>Toca cualquier dulce para elegir tamaño, sabores, foto de referencia y dedicatoria</p>
           </div>
           <span class="status-pill" style="background: var(--celeste-100); color: var(--brand-700);">
             ${filtered.length} ${filtered.length === 1 ? 'opción' : 'opciones'}
@@ -134,16 +148,18 @@ export function renderStorefront(container, callbacks) {
             <input
               type="search"
               id="menuSearch"
-              placeholder="Buscar pastel, cuchareable, fresa..."
+              placeholder="Buscar pastel, pistacho, manaba, tarta vasca..."
               value="${escapeAttr(state.search)}"
               aria-label="Buscar en el menú"
             >
           </div>
           <div class="chip-row">
             <button class="filter-chip ${state.quickFilter === 'all' ? 'is-active' : ''}" data-qfilter="all">Todos</button>
-            <button class="filter-chip ${state.quickFilter === 'box' ? 'is-active' : ''}" data-qfilter="box">Arma tu caja</button>
             <button class="filter-chip ${state.quickFilter === 'cake' ? 'is-active' : ''}" data-qfilter="cake">Pasteles</button>
-            <button class="filter-chip ${state.quickFilter === 'event' ? 'is-active' : ''}" data-qfilter="event">Eventos</button>
+            <button class="filter-chip ${state.quickFilter === 'cuchareable' ? 'is-active' : ''}" data-qfilter="cuchareable">Cuchareables</button>
+            <button class="filter-chip ${state.quickFilter === 'temporada' ? 'is-active' : ''}" data-qfilter="temporada">Temporada</button>
+            <button class="filter-chip ${state.quickFilter === 'instock' ? 'is-active' : ''}" data-qfilter="instock">Disponibles hoy</button>
+            <button class="filter-chip ${state.quickFilter === 'fit' ? 'is-active' : ''}" data-qfilter="fit">Próximamente Fit</button>
           </div>
         </div>
 
@@ -161,18 +177,48 @@ export function renderStorefront(container, callbacks) {
         `}
       </section>
 
-      <!-- Promo de Fechas Especiales (Recordatorios de Mishu-K) -->
-      <section class="celebration-promo" aria-label="Recordatorios de celebraciones">
-        <div>
-          <h3>🎂 ¿Tienes un cumpleaños o aniversario pronto?</h3>
-          <p>Guarda tu fecha especial sin crear contraseña. Así en <strong>Mishu-K</strong> te recordamos con tiempo por WhatsApp o correo para que nunca te quedes sin tu pastel favorito.</p>
+      <!-- Reseñas Verificadas (moderadas por Mishito) -->
+      <section class="reviews-section" aria-label="Reseñas de clientes">
+        <div class="section-head">
+          <div>
+            <h2>⭐ Reseñas de clientes felices</h2>
+            <p>Comentarios reales revisados y aprobados por Mishu-K</p>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="writeReviewBtn">✍️ Escribir mi reseña</button>
         </div>
-        <button class="btn btn-primary" id="promoCelebrationBtn">Guardar una fecha especial ✨</button>
+
+        ${approvedReviews.length ? `
+          <div class="reviews-grid">
+            ${approvedReviews.map((r) => `
+              <article class="review-card">
+                <div class="review-stars" aria-label="${r.rating} de 5 estrellas">${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</div>
+                <p class="review-comment">“${escapeHtml(r.comment)}”</p>
+                <div class="review-author">
+                  <strong>${escapeHtml(r.customerName)}</strong>
+                  <span>${escapeHtml(r.productTag || 'Cliente Mishu-K')}</span>
+                </div>
+              </article>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="empty-state" style="padding:20px;">
+            <p style="margin:0;">¡Sé el primero en contarnos qué te pareció tu pedido en Mishu-K! 💙</p>
+          </div>
+        `}
+      </section>
+
+      <!-- Promo de Fechas Especiales & Fidelidad -->
+      <section class="celebration-promo" aria-label="Recordatorios y fidelidad">
+        <div>
+          <h3>🎂 Fidelidad Mishu-K y Fechas Especiales</h3>
+          <p>Acumula <strong>15 pedidos</strong> para ganar 1 cuchareable o postre pequeño gratis (según disponibilidad). Además, guarda cumpleaños o aniversarios y te avisamos con tiempo.</p>
+        </div>
+        <button class="btn btn-primary" id="promoCelebrationBtn">Ver mi tarjeta y fechas ✨</button>
       </section>
     </div>
   `;
 
-  // Listeners Hero
+  // Hero listeners
   const setSlide = (idx) => {
     state.heroIndex = (idx + HERO_SLIDES.length) % HERO_SLIDES.length;
     container.querySelectorAll('.hero-slide').forEach((el, i) => {
@@ -203,8 +249,11 @@ export function renderStorefront(container, callbacks) {
         container.querySelector('#catalogo')?.scrollIntoView({ behavior: 'smooth' });
       } else if (action === 'open-coquette') {
         openProductModal('pastel-coquette', callbacks);
-      } else if (action === 'open-eventos') {
-        openProductModal('mesa-eventos', callbacks);
+      } else if (action === 'filter-temporada') {
+        state.category = 'temporada';
+        state.quickFilter = 'all';
+        renderStorefront(container, callbacks);
+        container.querySelector('#catalogo')?.scrollIntoView({ behavior: 'smooth' });
       } else if (action === 'go-lookup') {
         callbacks.navigate('lookup');
       }
@@ -213,8 +262,8 @@ export function renderStorefront(container, callbacks) {
 
   container.querySelector('#stripAgendaBtn')?.addEventListener('click', () => callbacks.openCartOrCheckout());
   container.querySelector('#promoCelebrationBtn')?.addEventListener('click', () => callbacks.navigate('lookup'));
+  container.querySelector('#writeReviewBtn')?.addEventListener('click', () => openWriteReviewModal(callbacks));
 
-  // Categorías y filtros
   container.querySelectorAll('[data-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.category = btn.dataset.cat;
@@ -226,6 +275,9 @@ export function renderStorefront(container, callbacks) {
   container.querySelectorAll('[data-qfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.quickFilter = btn.dataset.qfilter;
+      if (state.quickFilter !== 'instock') {
+        state.category = 'all';
+      }
       renderStorefront(container, callbacks);
     });
   });
@@ -234,16 +286,12 @@ export function renderStorefront(container, callbacks) {
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
       state.search = e.target.value;
-      const catalogGrid = container.querySelector('#catalogo');
       const cursorPos = e.target.selectionStart;
       renderStorefront(container, callbacks);
       const nextInput = container.querySelector('#menuSearch');
       if (nextInput) {
         nextInput.focus();
         try { nextInput.setSelectionRange(cursorPos, cursorPos); } catch {}
-      }
-      if (catalogGrid) {
-        // Mantiene la vista estable
       }
     });
   }
@@ -255,7 +303,6 @@ export function renderStorefront(container, callbacks) {
     renderStorefront(container, callbacks);
   });
 
-  // Tarjetas de producto
   container.querySelectorAll('[data-product-id]').forEach((card) => {
     card.addEventListener('click', () => {
       openProductModal(card.dataset.productId, callbacks);
@@ -263,24 +310,56 @@ export function renderStorefront(container, callbacks) {
   });
 }
 
-function getFilteredProducts() {
+function getFilteredProducts(settings) {
   const q = state.search.trim().toLowerCase();
-  return PRODUCTS.filter((p) => {
-    if (state.category !== 'all' && p.category !== state.category) return false;
-    if (state.quickFilter === 'box' && !p.isBox) return false;
-    if (state.quickFilter === 'cake' && p.category !== 'pasteles') return false;
-    if (state.quickFilter === 'event' && !p.isEvent) return false;
-    if (q) {
-      const hay = `${p.name} ${p.subtitle} ${p.description} ${p.category}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  return PRODUCTS
+    .map((p) => getEffectiveProduct(p, settings))
+    .filter((p) => {
+      if (state.category !== 'all' && p.category !== state.category) return false;
+      if (state.quickFilter === 'cake' && p.category !== 'pasteles') return false;
+      if (state.quickFilter === 'cuchareable' && p.category !== 'cuchareables') return false;
+      if (state.quickFilter === 'temporada' && p.category !== 'temporada') return false;
+      if (state.quickFilter === 'fit' && !p.comingSoon) return false;
+      if (state.quickFilter === 'instock') {
+        if (p.comingSoon) return false;
+        if (p.trackStock && (getProductStock(p.id) ?? 0) <= 0) return false;
+      }
+      if (q) {
+        const hay = `${p.name} ${p.subtitle} ${p.description} ${p.category} ${(p.allergens || []).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+}
+
+function renderStockBadge(product) {
+  if (product.comingSoon) {
+    return '<span class="stock-pill stock-pill--low">✨ Próximamente</span>';
+  }
+  if (!product.trackStock) return '';
+  const stock = getProductStock(product.id) ?? 0;
+  if (stock <= 0) {
+    return '<span class="stock-pill stock-pill--out">Agotado por hoy</span>';
+  }
+  if (stock <= 3) {
+    return `<span class="stock-pill stock-pill--low">🔥 ¡Solo quedan ${stock}!</span>`;
+  }
+  return `<span class="stock-pill stock-pill--ok">✨ ${stock} disponibles</span>`;
 }
 
 function renderProductCard(p) {
+  const stock = p.trackStock ? (getProductStock(p.id) ?? 0) : null;
+  const isSoldOut = p.trackStock && stock <= 0;
+  const hasNutWarning = Boolean(p.allergenWarning);
+
   return `
-    <article class="product-card" data-product-id="${p.id}" role="button" tabindex="0" aria-label="Personalizar ${p.name}">
+    <article
+      class="product-card ${isSoldOut ? 'is-sold-out' : ''} ${p.comingSoon ? 'is-coming-soon' : ''}"
+      data-product-id="${p.id}"
+      role="button"
+      tabindex="0"
+      aria-label="${p.comingSoon ? 'Ver detalles de' : 'Personalizar'} ${p.name}"
+    >
       <div class="product-media">
         <img src="${p.image}" alt="${p.name}" loading="lazy">
         ${p.badge ? `<span class="product-badge">${p.badge}</span>` : ''}
@@ -288,116 +367,259 @@ function renderProductCard(p) {
       <div class="product-body">
         <h3>${p.name}</h3>
         <p>${p.subtitle}</p>
+        <div class="product-card-meta-row">
+          ${renderStockBadge(p)}
+          ${hasNutWarning ? '<span class="allergen-chip allergen-chip--danger">⚠️ Maní / Pistacho</span>' : ''}
+          ${!hasNutWarning && p.allergens?.some((a) => a.includes('Lácteos')) ? '<span class="allergen-chip">🥛 Lácteos</span>' : ''}
+          ${p.allergens?.some((a) => a.includes('Rompope')) ? '<span class="allergen-chip">🥃 Rompope</span>' : ''}
+        </div>
         <div class="product-footer">
           <span class="price-tag">${p.priceLabel}</span>
-          <span class="add-pill">+ Elegir</span>
+          <span class="add-pill">${p.comingSoon ? 'Ver más' : isSoldOut ? 'Agotado' : '+ Elegir'}</span>
         </div>
       </div>
     </article>
   `;
 }
 
-// ---------- Split-View Product Customization Modal ----------
+// ---------- Split-View Product Customization Modal v2 ----------
 export function openProductModal(productId, callbacks) {
-  const product = PRODUCTS.find((p) => p.id === productId);
-  if (!product) return;
+  const settings = getSettings();
+  const baseProduct = PRODUCTS.find((p) => p.id === productId);
+  if (!baseProduct) return;
+  const product = getEffectiveProduct(baseProduct, settings);
+  const root = document.getElementById('modalRoot');
+
+  // Vista especial para Próximamente Fit
+  if (product.comingSoon) {
+    const waUrl = buildWhatsAppQuoteUrl(`Lanzamiento ${product.name}`, settings);
+    root.innerHTML = `
+      <div class="modal-backdrop" id="prodModalBackdrop">
+        <div class="modal-panel" role="dialog" aria-modal="true" aria-label="${escapeAttr(product.name)}">
+          <div class="modal-header">
+            <h3>💪 Próximamente en Mishu-K</h3>
+            <button class="modal-close" id="closeProdModal" aria-label="Cerrar">×</button>
+          </div>
+          <div class="modal-body" style="display:flex; flex-direction:column; gap:14px;">
+            <img src="${product.image}" alt="${escapeAttr(product.name)}" style="width:100%; height:210px; object-fit:cover; border-radius:14px;">
+            <div>
+              <h2 style="margin:0 0 6px; font-family:var(--font-display);">${escapeHtml(product.name)}</h2>
+              <p style="margin:0; color:var(--muted); font-size:0.92rem;">${escapeHtml(product.description)}</p>
+            </div>
+            ${product.allergens?.length ? `
+              <div class="allergen-info-box">
+                <strong>Información de alérgenos / ingredientes:</strong>
+                <div class="allergen-list">
+                  ${product.allergens.map((a) => `<span class="allergen-chip">${escapeHtml(a)}</span>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+            <a class="btn btn-whatsapp btn-block" href="${waUrl}" target="_blank" rel="noopener">
+              📲 Avísame por WhatsApp cuando salga
+            </a>
+          </div>
+        </div>
+      </div>
+    `;
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#closeProdModal')?.addEventListener('click', close);
+    root.querySelector('#prodModalBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'prodModalBackdrop') close(); });
+    return;
+  }
+
+  const totalStock = product.trackStock ? (getProductStock(product.id) ?? 0) : null;
+  const alreadyInCart = product.trackStock ? getCartQtyForProduct(product.id) : 0;
+  const maxAddable = product.trackStock ? Math.max(0, totalStock - alreadyInCart) : 99;
+  const isCake = product.category === 'pasteles';
 
   let selectedSizeIdx = 0;
   let flavor = product.flavors ? product.flavors[0] : '';
   let filling = product.fillings ? product.fillings[0] : '';
   let extra = product.extraOptions ? product.extraOptions[0] : '';
+  let cakeColor = '';
+  let forWhom = '';
+  let referencePhoto = '';
   let dedication = '';
   let notes = '';
-  let qty = 1;
+  let qty = maxAddable > 0 ? 1 : 0;
   const mixCounts = {};
   if (product.isBox && product.mixItems) {
     product.mixItems.forEach((m) => { mixCounts[m.id] = 0; });
   }
 
-  const root = document.getElementById('modalRoot');
-
-  const getRequiredTotal = () => {
-    const sz = product.sizes?.[selectedSizeIdx];
-    return sz?.requiredTotal || 0;
-  };
-
+  const getRequiredTotal = () => product.sizes?.[selectedSizeIdx]?.requiredTotal || 0;
   const getCurrentMixTotal = () => Object.values(mixCounts).reduce((a, b) => a + b, 0);
 
   const render = () => {
     const currentSize = product.sizes?.[selectedSizeIdx] || { label: '', price: product.price };
+    const isFixedMini = Boolean(currentSize.fixedRecipe);
+    if (isFixedMini) {
+      flavor = currentSize.fixedFlavor || 'Vainilla';
+      filling = currentSize.fixedFilling || 'Manjar (fijo)';
+    }
+
     const reqTotal = getRequiredTotal();
     const curTotal = getCurrentMixTotal();
     const boxIncomplete = product.isBox && curTotal !== reqTotal;
-    const lineTotal = Number(currentSize.price) * qty;
+    const outOfStock = product.trackStock && maxAddable <= 0;
+    const lineTotal = Number(currentSize.price) * Math.max(1, qty);
+    const waQuoteUrl = buildWhatsAppQuoteUrl(
+      isCake ? `${product.name} (+15 porciones, otro bizcocho o diseño elaborado)` : `Disponibilidad de ${product.name}`,
+      settings
+    );
 
     root.innerHTML = `
       <div class="modal-backdrop" id="prodModalBackdrop">
-        <div class="modal-panel modal-panel--wide" role="dialog" aria-modal="true" aria-label="${product.name}">
+        <div class="modal-panel modal-panel--wide" role="dialog" aria-modal="true" aria-label="${escapeAttr(product.name)}">
           <div class="modal-header">
-            <h3>✨ Personaliza tu pedido</h3>
+            <h3>✨ ${isCake ? 'Personaliza tu pastel' : 'Personaliza tu pedido'}</h3>
             <button class="modal-close" id="closeProdModal" aria-label="Cerrar">×</button>
           </div>
 
           <div class="product-modal-split">
             <div class="pm-visual">
               <div class="pm-photo">
-                <img src="${product.image}" alt="${product.name}">
+                <img src="${product.image}" alt="${escapeAttr(product.name)}">
               </div>
               <div class="pm-info">
-                <h2>${product.name}</h2>
-                <p>${product.description}</p>
-                <span class="pm-lead-note">💡 ${product.leadNote}</span>
+                <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                  ${renderStockBadge(product)}
+                  ${product.isClosedPackage ? '<span class="allergen-chip">🎁 Paquete cerrado</span>' : ''}
+                </div>
+                <h2>${escapeHtml(product.name)}</h2>
+                <p>${escapeHtml(product.description)}</p>
+
+                ${product.allergenWarning ? `
+                  <div class="allergen-danger-box">${escapeHtml(product.allergenWarning)}</div>
+                ` : ''}
+
+                ${product.allergens?.length ? `
+                  <div class="allergen-info-box" style="margin-top:8px;">
+                    <strong>Alérgenos / ingredientes clave:</strong>
+                    <div class="allergen-list">
+                      ${product.allergens.map((a) => `<span class="allergen-chip ${a.includes('Maní') || a.includes('Pistacho') ? 'allergen-chip--danger' : ''}">${escapeHtml(a)}</span>`).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
+                <span class="pm-lead-note" style="display:inline-block; margin-top:10px;">💡 ${escapeHtml(product.leadNote)}</span>
               </div>
             </div>
 
             <div class="pm-options">
+              ${outOfStock ? `
+                <div class="allergen-danger-box" style="margin-top:0;">
+                  ${totalStock <= 0
+                    ? '😔 ¡Agotado por hoy! Escríbenos por WhatsApp para avisarte cuando vuelva a salir stock.'
+                    : `Ya agregaste las últimas ${alreadyInCart} unidades disponibles a tu carrito.`}
+                </div>
+                <a class="btn btn-whatsapp btn-sm" href="${waQuoteUrl}" target="_blank" rel="noopener">
+                  📲 Consultar reposición por WhatsApp
+                </a>
+              ` : ''}
+
               <!-- Tamaños -->
               ${product.sizes?.length ? `
                 <div class="field-group">
                   <div class="field-label">
-                    <span>1. Elige tamaño o paquete</span>
+                    <span>1. Elige tamaño o presentación</span>
                     <span class="field-req is-done">Obligatorio</span>
                   </div>
                   <div class="size-grid">
                     ${product.sizes.map((sz, i) => `
                       <div class="size-option ${i === selectedSizeIdx ? 'is-selected' : ''}" data-size-idx="${i}" role="radio" aria-checked="${i === selectedSizeIdx}" tabindex="0">
-                        <strong>${sz.label}</strong>
+                        <strong>${escapeHtml(sz.label)}</strong>
                         <span>${formatCurrency(sz.price)}</span>
+                        ${sz.note ? `<small style="display:block;font-size:0.7rem;color:var(--muted);margin-top:2px;">${escapeHtml(sz.note)}</small>` : ''}
                       </div>
                     `).join('')}
                   </div>
                 </div>
               ` : ''}
 
-              <!-- Sabor / Relleno (Pasteles) -->
-              ${product.flavors ? `
-                <div class="form-grid-2">
-                  <div class="field-group">
-                    <label class="field-label" for="pmFlavor">Sabor del bizcocho</label>
-                    <select class="select" id="pmFlavor">
-                      ${product.flavors.map((f) => `<option value="${escapeAttr(f)}" ${f === flavor ? 'selected' : ''}>${f}</option>`).join('')}
-                    </select>
+              <!-- Opciones exclusivas de Pasteles -->
+              ${isCake ? `
+                <div class="quote-whatsapp-box">
+                  <span>¿Más de <strong>15 porciones</strong>, otro bizcocho o diseño muy elaborado?</span>
+                  <a class="btn btn-whatsapp btn-sm" href="${waQuoteUrl}" target="_blank" rel="noopener">💬 Cotizar por WhatsApp</a>
+                </div>
+
+                ${isFixedMini ? `
+                  <div class="allergen-info-box">
+                    <strong>🎂 Receta fija para Mini (2 porciones · $8.00):</strong><br>
+                    Bizcocho: <strong>Vainilla</strong> · Relleno: <strong>Manjar</strong> (diseño súper sencillo).
                   </div>
-                  <div class="field-group">
-                    <label class="field-label" for="pmFilling">Relleno</label>
-                    <select class="select" id="pmFilling">
-                      ${product.fillings.map((f) => `<option value="${escapeAttr(f)}" ${f === filling ? 'selected' : ''}>${f}</option>`).join('')}
-                    </select>
+                ` : `
+                  <div class="form-grid-2">
+                    <div class="field-group">
+                      <label class="field-label" for="pmFlavor">Bizcocho (otros sabores aparte)</label>
+                      <select class="select" id="pmFlavor">
+                        ${product.flavors.map((f) => `<option value="${escapeAttr(f)}" ${f === flavor ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="pmFilling">Relleno</label>
+                      <select class="select" id="pmFilling">
+                        ${product.fillings.map((f) => `<option value="${escapeAttr(f)}" ${f === filling ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('')}
+                      </select>
+                    </div>
                   </div>
+                `}
+
+                <div class="field-group">
+                  <label class="field-label" for="pmForWhom">
+                    <span>¿Para quién es este pastel? *</span>
+                    <span class="field-req ${forWhom.trim() ? 'is-done' : ''}">Obligatorio</span>
+                  </label>
+                  <input
+                    class="input"
+                    type="text"
+                    id="pmForWhom"
+                    placeholder="Ej: Para mi novia, mi mamá, cumple de Mateo..."
+                    value="${escapeAttr(forWhom)}"
+                    required
+                  >
+                  <small style="color:var(--muted); font-size:0.75rem;">Lo guardamos para recordarte con cariño el próximo año antes de esta fecha. 💙</small>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="pmCakeColor">Color / adicionales del pastel (opcional)</label>
+                  <input
+                    class="input"
+                    type="text"
+                    id="pmCakeColor"
+                    placeholder="Ej: Rojo con bordes blancos, lazos celestes, perlas..."
+                    value="${escapeAttr(cakeColor)}"
+                  >
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label">Foto de referencia del diseño (opcional)</label>
+                  <label class="upload-drop" for="pmRefPhotoInput">
+                    ${referencePhoto
+                      ? `<img class="upload-preview-thumb" src="${referencePhoto}" alt="Referencia">`
+                      : '<span style="font-size:1.6rem;">📸</span>'
+                    }
+                    <div class="upload-drop-info">
+                      <strong>${referencePhoto ? 'Foto cargada (toca para cambiar)' : 'Subir imagen de referencia'}</strong>
+                      <small>JPG o PNG · Se comprime automáticamente</small>
+                    </div>
+                    <input type="file" id="pmRefPhotoInput" accept="image/*" class="sr-only">
+                  </label>
                 </div>
               ` : ''}
 
               <!-- Extra option -->
               ${product.extraOptions ? `
                 <div class="field-group">
-                  <label class="field-label" for="pmExtra">Preferencia / topping</label>
+                  <label class="field-label" for="pmExtra">Preferencia / sabor</label>
                   <select class="select" id="pmExtra">
-                    ${product.extraOptions.map((ex) => `<option value="${escapeAttr(ex)}" ${ex === extra ? 'selected' : ''}>${ex}</option>`).join('')}
+                    ${product.extraOptions.map((ex) => `<option value="${escapeAttr(ex)}" ${ex === extra ? 'selected' : ''}>${escapeHtml(ex)}</option>`).join('')}
                   </select>
                 </div>
               ` : ''}
 
-              <!-- Armador de caja con steppers - 0 + -->
+              <!-- Armador de caja (solo Mesas de Eventos) -->
               ${product.isBox && product.mixItems ? `
                 <div class="field-group">
                   <div class="field-label">
@@ -413,11 +635,11 @@ export function openProductModal(productId, callbacks) {
                       const step = product.isEvent ? 5 : 1;
                       return `
                         <div class="mix-row ${c > 0 ? 'has-qty' : ''}">
-                          <span class="mix-row-label">${m.label}</span>
+                          <span class="mix-row-label">${escapeHtml(m.label)}</span>
                           <div class="stepper">
-                            <button type="button" data-mix-minus="${m.id}" ${c <= 0 ? 'disabled' : ''} aria-label="Quitar ${m.label}">−</button>
+                            <button type="button" data-mix-minus="${m.id}" ${c <= 0 ? 'disabled' : ''}>−</button>
                             <span>${c}</span>
-                            <button type="button" data-mix-plus="${m.id}" ${curTotal + step > reqTotal ? 'disabled' : ''} aria-label="Sumar ${m.label}">+</button>
+                            <button type="button" data-mix-plus="${m.id}" ${curTotal + step > reqTotal ? 'disabled' : ''}>+</button>
                           </div>
                         </div>
                       `;
@@ -426,7 +648,7 @@ export function openProductModal(productId, callbacks) {
                 </div>
               ` : ''}
 
-              <!-- Dedicatoria personalizada + vista previa -->
+              <!-- Dedicatoria -->
               ${product.allowDedication ? `
                 <div class="field-group">
                   <label class="field-label" for="pmDedication">
@@ -442,7 +664,7 @@ export function openProductModal(productId, callbacks) {
                     value="${escapeAttr(dedication)}"
                   >
                   <div class="quick-chips">
-                    ${QUICK_DEDICATIONS.map((q) => `<button type="button" class="mini-chip" data-quick-ded="${escapeAttr(q)}">${q}</button>`).join('')}
+                    ${QUICK_DEDICATIONS.map((q) => `<button type="button" class="mini-chip" data-quick-ded="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join('')}
                   </div>
                   <div class="gift-tag-preview" id="giftTagPreview">
                     <small>Vista previa tarjetita Mishu-K</small>
@@ -451,29 +673,31 @@ export function openProductModal(productId, callbacks) {
                 </div>
               ` : ''}
 
-              <!-- Notas especiales -->
               <div class="field-group">
-                <label class="field-label" for="pmNotes">Colores, temática o notas (opcional)</label>
-                <textarea class="textarea" id="pmNotes" placeholder="Ej: Decoración en celeste pastel y blanco, sin nueces...">${escapeHtml(notes)}</textarea>
+                <label class="field-label" for="pmNotes">Notas o temática adicional (opcional)</label>
+                <textarea class="textarea" id="pmNotes" placeholder="Ej: Mensaje corto arriba del pastel, sin toppings...">${escapeHtml(notes)}</textarea>
               </div>
             </div>
           </div>
 
           <div class="modal-footer">
             <div class="stepper">
-              <button type="button" id="pmQtyMinus" ${qty <= 1 ? 'disabled' : ''} aria-label="Menos cantidad">−</button>
+              <button type="button" id="pmQtyMinus" ${outOfStock || qty <= 1 ? 'disabled' : ''} aria-label="Menos cantidad">−</button>
               <span id="pmQtyVal">${qty}</span>
-              <button type="button" id="pmQtyPlus" aria-label="Más cantidad">+</button>
+              <button type="button" id="pmQtyPlus" ${outOfStock || qty >= maxAddable ? 'disabled' : ''} aria-label="Más cantidad">+</button>
             </div>
-            <button class="btn btn-primary" id="pmAddBtn" ${boxIncomplete ? 'disabled' : ''}>
-              ${boxIncomplete ? `Elige ${reqTotal - curTotal} más para continuar` : `Agregar al pedido · ${formatCurrency(lineTotal)}`}
+            <button class="btn btn-primary" id="pmAddBtn" ${outOfStock || boxIncomplete ? 'disabled' : ''}>
+              ${outOfStock
+                ? 'Agotado por hoy'
+                : boxIncomplete
+                  ? `Elige ${reqTotal - curTotal} más para continuar`
+                  : `Agregar al pedido · ${formatCurrency(lineTotal)}`}
             </button>
           </div>
         </div>
       </div>
     `;
 
-    // Bindings
     const close = () => { root.innerHTML = ''; };
     root.querySelector('#closeProdModal')?.addEventListener('click', close);
     root.querySelector('#prodModalBackdrop')?.addEventListener('click', (e) => {
@@ -483,7 +707,6 @@ export function openProductModal(productId, callbacks) {
     root.querySelectorAll('[data-size-idx]').forEach((el) => {
       el.addEventListener('click', () => {
         selectedSizeIdx = Number(el.dataset.sizeIdx);
-        // Si reduce el tamaño de caja, resetear para evitar exceder
         if (product.isBox && getCurrentMixTotal() > getRequiredTotal()) {
           Object.keys(mixCounts).forEach((k) => { mixCounts[k] = 0; });
         }
@@ -494,6 +717,21 @@ export function openProductModal(productId, callbacks) {
     root.querySelector('#pmFlavor')?.addEventListener('change', (e) => { flavor = e.target.value; });
     root.querySelector('#pmFilling')?.addEventListener('change', (e) => { filling = e.target.value; });
     root.querySelector('#pmExtra')?.addEventListener('change', (e) => { extra = e.target.value; });
+    root.querySelector('#pmCakeColor')?.addEventListener('input', (e) => { cakeColor = e.target.value; });
+    root.querySelector('#pmForWhom')?.addEventListener('input', (e) => { forWhom = e.target.value; });
+    root.querySelector('#pmNotes')?.addEventListener('input', (e) => { notes = e.target.value; });
+
+    root.querySelector('#pmRefPhotoInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        referencePhoto = await compressImageFile(file, 640, 0.72);
+        callbacks.showToast('📸 Foto de referencia lista', 'success');
+        render();
+      } catch {
+        callbacks.showToast('No pudimos leer esa imagen. Prueba otra foto JPG o PNG.', 'warn');
+      }
+    });
 
     root.querySelectorAll('[data-mix-minus]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -520,9 +758,7 @@ export function openProductModal(productId, callbacks) {
     if (dedInput) {
       dedInput.addEventListener('input', (e) => {
         dedication = e.target.value;
-        if (previewEl) {
-          previewEl.textContent = dedication || '¡Gracias por tu compra, disfrútalo! 💙';
-        }
+        if (previewEl) previewEl.textContent = dedication || '¡Gracias por tu compra, disfrútalo! 💙';
       });
     }
 
@@ -534,19 +770,23 @@ export function openProductModal(productId, callbacks) {
       });
     });
 
-    root.querySelector('#pmNotes')?.addEventListener('input', (e) => { notes = e.target.value; });
-
     root.querySelector('#pmQtyMinus')?.addEventListener('click', () => {
       qty = Math.max(1, qty - 1);
       render();
     });
     root.querySelector('#pmQtyPlus')?.addEventListener('click', () => {
-      qty += 1;
+      qty = Math.min(maxAddable, qty + 1);
       render();
     });
 
     root.querySelector('#pmAddBtn')?.addEventListener('click', () => {
-      if (boxIncomplete) return;
+      if (outOfStock || boxIncomplete) return;
+      if (product.requiresForWhom && !forWhom.trim()) {
+        callbacks.showToast('⚠️ Cuéntanos "¿Para quién es este pastel?" para poder agendar.', 'warn');
+        root.querySelector('#pmForWhom')?.focus();
+        return;
+      }
+
       const mixArr = product.isBox && product.mixItems
         ? product.mixItems
             .filter((m) => (mixCounts[m.id] || 0) > 0)
@@ -559,9 +799,12 @@ export function openProductModal(productId, callbacks) {
         image: product.image,
         sizeLabel: currentSize.label,
         unitPrice: Number(currentSize.price),
-        qty,
+        qty: Math.max(1, qty),
         flavor,
         filling,
+        cakeColor: cakeColor.trim(),
+        forWhom: forWhom.trim(),
+        referencePhoto,
         extra,
         dedication: dedication.trim(),
         notes: notes.trim(),
@@ -571,6 +814,86 @@ export function openProductModal(productId, callbacks) {
       close();
       callbacks.onCartUpdated();
       callbacks.showToast(`💙 Agregado: ${qty}x ${product.name}`, 'success');
+    });
+  };
+
+  render();
+}
+
+// ---------- Modal para enviar reseña (queda privada hasta aprobación de Mishito) ----------
+function openWriteReviewModal(callbacks) {
+  let rating = 5;
+  const root = document.getElementById('modalRoot');
+
+  const render = () => {
+    root.innerHTML = `
+      <div class="modal-backdrop" id="revBg">
+        <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Escribir reseña">
+          <div class="modal-header">
+            <h3>✍️ Cuéntanos tu experiencia</h3>
+            <button class="modal-close" id="revClose">×</button>
+          </div>
+          <form id="revForm" class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+            <p style="margin:0; font-size:0.86rem; color:var(--muted);">
+              Tu comentario se envía de forma privada a Mishu-K y se publicará en la página cuando ella lo apruebe. 💙
+            </p>
+            <div class="field-group">
+              <label class="field-label">Calificación</label>
+              <div class="star-picker">
+                ${[1, 2, 3, 4, 5].map((n) => `
+                  <button type="button" class="star-btn ${n <= rating ? 'is-active' : ''}" data-star="${n}" aria-label="${n} estrellas">★</button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="field-group">
+                <label class="field-label" for="revName">Tu nombre *</label>
+                <input class="input" type="text" id="revName" placeholder="Ej: Ana Torres" required>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="revProd">¿Qué pediste?</label>
+                <select class="select" id="revProd">
+                  <option value="">Selecciona (opcional)</option>
+                  ${PRODUCTS.filter((p) => !p.comingSoon).map((p) => `<option value="${escapeAttr(p.name)}">${escapeHtml(p.name)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="revComment">Tu comentario *</label>
+              <textarea class="textarea" id="revComment" placeholder="¿Qué fue lo que más te gustó?" required></textarea>
+            </div>
+            <button class="btn btn-primary btn-block" type="submit">Enviar mi reseña 💙</button>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#revClose')?.addEventListener('click', close);
+    root.querySelector('#revBg')?.addEventListener('click', (e) => { if (e.target.id === 'revBg') close(); });
+
+    root.querySelectorAll('[data-star]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        rating = Number(btn.dataset.star);
+        root.querySelectorAll('[data-star]').forEach((b) => {
+          b.classList.toggle('is-active', Number(b.dataset.star) <= rating);
+        });
+      });
+    });
+
+    root.querySelector('#revForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const comment = root.querySelector('#revComment').value.trim();
+      if (!comment) return;
+      submitReview({
+        customerName: root.querySelector('#revName').value.trim(),
+        rating,
+        productTag: root.querySelector('#revProd').value,
+        comment
+      });
+      callbacks.onOrdersUpdated();
+      callbacks.showToast('💙 ¡Gracias! Tu reseña fue enviada a revisión de Mishu-K.', 'success');
+      close();
     });
   };
 

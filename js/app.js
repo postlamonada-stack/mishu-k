@@ -1,10 +1,11 @@
-// Punto de entrada de Mishu-K PWA: Router, ?import=, instalación móvil, toasts y alertas
+// Punto de entrada de Mishu-K PWA v2: Router, loader gatito, ?import=, instalación móvil, toasts y alertas
 import {
   initStore,
   getSettings,
   getCartTotals,
   getOrders,
   getDueCelebrations,
+  getPendingReviews,
   decodeOrderFromParam,
   decodeCelebrationFromParam,
   formatCurrency
@@ -27,6 +28,15 @@ function init() {
   handleIncomingMagicLinks();
   registerServiceWorker();
   startAlertLoop();
+
+  // Ocultar loader animado del gatito corriendo con pastelito
+  setTimeout(() => {
+    const loader = document.getElementById('mishukLoader');
+    if (loader) {
+      loader.classList.add('is-done');
+      setTimeout(() => loader.remove(), 420);
+    }
+  }, 650);
 }
 
 const callbacks = {
@@ -66,9 +76,10 @@ function navigate(view, opts = {}) {
 function updateBadges() {
   const settings = getSettings();
   const cartTotals = getCartTotals(settings);
-  const pendingCount = getOrders().filter((o) => o.status === 'pending').length;
+  const pendingOrders = getOrders().filter((o) => o.status === 'pending').length;
   const dueCelCount = getDueCelebrations().filter((c) => c._isDue).length;
-  const adminBadgeCount = pendingCount + dueCelCount;
+  const pendingReviews = getPendingReviews().length;
+  const adminBadgeCount = pendingOrders + dueCelCount + pendingReviews;
 
   const cartBadge = document.getElementById('headerCartBadge');
   if (cartBadge) cartBadge.textContent = String(cartTotals.itemCount);
@@ -112,7 +123,6 @@ function bindGlobalChrome() {
   document.getElementById('mbCartBtn')?.addEventListener('click', () => openCartDrawer(callbacks));
   document.getElementById('floatingCartPill')?.addEventListener('click', () => openCartDrawer(callbacks));
 
-  // Instalación PWA
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;

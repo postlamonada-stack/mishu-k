@@ -1,10 +1,12 @@
-// Slide-over Cart Drawer + Checkout 100% Online (Solo Domicilio en El Coca, Sin Crear Cuenta)
+// Slide-over Cart Drawer + Checkout v2 (horarios reales, días bloqueados, puntualidad, abono 50%, comprobante y ¡Miau!)
 import {
   getCart,
   getCartTotals,
+  getCartOrderMeta,
   updateCartQty,
   removeCartItem,
   clearCart,
+  decrementStockForItems,
   getSettings,
   formatCurrency,
   formatMixSummary,
@@ -16,12 +18,14 @@ import {
   getDateLoad,
   parseLocalDate,
   findCustomerByCedula,
+  compressImageFile,
   saveOrder,
   saveCelebration
 } from './store.js';
 import {
   buildCustomerOrderWhatsAppUrl,
-  downloadOrderICS
+  downloadOrderICS,
+  playMeowChime
 } from './notifications.js';
 import { escapeHtml, escapeAttr } from './ui-storefront.js';
 
@@ -29,7 +33,7 @@ let checkoutState = {
   calYear: new Date().getFullYear(),
   calMonth: new Date().getMonth(),
   deliveryDate: '',
-  timeSlot: '14:00 - 15:00',
+  timeSlot: '',
   exactTime: '',
   address: '',
   sector: '',
@@ -38,10 +42,13 @@ let checkoutState = {
   name: '',
   whatsapp: '',
   email: '',
+  depositorName: '',
+  paymentReceipt1: '',
   notes: '',
   saveCel: false,
   celTitle: '',
   celDaysBefore: 7,
+  celAutoFilledFor: '',
   lastOrder: null
 };
 
@@ -67,11 +74,14 @@ export function openCartDrawer(callbacks) {
               const mixStr = formatMixSummary(item.mix);
               return `
                 <div class="cart-item">
-                  <img src="${item.image}" alt="${item.name}">
+                  <img src="${item.image}" alt="${escapeAttr(item.name)}">
                   <div class="cart-item-info">
                     <h4>${escapeHtml(item.name)}</h4>
                     ${item.sizeLabel ? `<div class="cart-item-meta">${escapeHtml(item.sizeLabel)}</div>` : ''}
                     ${item.flavor ? `<div class="cart-item-meta">Bizcocho: ${escapeHtml(item.flavor)}${item.filling ? ` · ${escapeHtml(item.filling)}` : ''}</div>` : ''}
+                    ${item.forWhom ? `<div class="cart-item-meta">🎂 Para: <strong>${escapeHtml(item.forWhom)}</strong></div>` : ''}
+                    ${item.cakeColor ? `<div class="cart-item-meta">🎨 Color/extra: ${escapeHtml(item.cakeColor)}</div>` : ''}
+                    ${item.referencePhoto ? `<div class="cart-item-meta">📸 Foto de referencia adjunta</div>` : ''}
                     ${item.extra ? `<div class="cart-item-meta">Extra: ${escapeHtml(item.extra)}</div>` : ''}
                     ${mixStr ? `<div class="cart-item-mix">🧁 ${escapeHtml(mixStr)}</div>` : ''}
                     ${item.dedication ? `<div class="cart-item-meta">💌 “${escapeHtml(item.dedication)}”</div>` : ''}
@@ -113,6 +123,12 @@ export function openCartDrawer(callbacks) {
                 <span>Total estimado</span>
                 <span>${formatCurrency(totals.total)}</span>
               </div>
+              ${totals.requiresDeposit ? `
+                <div class="summary-row" style="font-size:0.82rem; color:var(--brand-700);">
+                  <span>Abono 50% para separar</span>
+                  <strong>${formatCurrency(totals.depositRequired)}</strong>
+                </div>
+              ` : ''}
               <button class="btn btn-primary btn-block btn-lg" id="proceedCheckoutBtn">
                 Agendar fecha y confirmar →
               </button>
@@ -144,7 +160,10 @@ export function openCartDrawer(callbacks) {
     });
     root.querySelectorAll('[data-cplus]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const before = getCart()[Number(btn.dataset.cplus)]?.qty || 0;
         updateCartQty(Number(btn.dataset.cplus), 1);
+        const after = getCart()[Number(btn.dataset.cplus)]?.qty || 0;
+        if (before === after) callbacks.showToast('Alcanzaste el máximo disponible en stock hoy.', 'warn');
         callbacks.onCartUpdated();
         render();
       });
@@ -167,7 +186,7 @@ export function openCartDrawer(callbacks) {
   render();
 }
 
-// ---------- Vista Agendar Pedido (Zero-Account Checkout) ----------
+// ---------- Vista Agendar Pedido v2 ----------
 export function renderCheckout(container, callbacks) {
   const settings = getSettings();
   const cart = getCart();
@@ -175,14 +194,6 @@ export function renderCheckout(container, callbacks) {
   if (checkoutState.lastOrder) {
     renderConfirmation(container, checkoutState.lastOrder, settings, callbacks);
     return;
-  }
-
-  if (!checkoutState.deliveryDate) {
-    const next = getNextOpenDate(settings);
-    checkoutState.deliveryDate = next;
-    const d = parseLocalDate(next);
-    checkoutState.calYear = d.getFullYear();
-    checkoutState.calMonth = d.getMonth();
   }
 
   if (!cart.length) {
@@ -200,7 +211,35 @@ export function renderCheckout(container, callbacks) {
     return;
   }
 
+  const meta = getCartOrderMeta(cart);
   const totals = getCartTotals(settings);
+
+  // Franjas horarias según el tipo de pedido
+  const availableSlots = meta.isMixed
+    ? Array.from(new Set([...settings.cakeTimeSlots, ...settings.dessertTimeSlots]))
+    : meta.hasCake
+      ? settings.cakeTimeSlots
+      : settings.dessertTimeSlots;
+
+  if (!checkoutState.timeSlot || !availableSlots.includes(checkoutState.timeSlot)) {
+    checkoutState.timeSlot = availableSlots[0];
+  }
+
+  if (!checkoutState.deliveryDate || getDateLoad(checkoutState.deliveryDate, settings).isBlocked) {
+    const next = getNextOpenDate(settings);
+    checkoutState.deliveryDate = next;
+    const d = parseLocalDate(next);
+    checkoutState.calYear = d.getFullYear();
+    checkoutState.calMonth = d.getMonth();
+  }
+
+  // Pre-llenar fecha especial automáticamente si vino "¿Para quién es este pastel?"
+  if (meta.firstForWhom && checkoutState.celAutoFilledFor !== meta.firstForWhom) {
+    checkoutState.saveCel = true;
+    checkoutState.celTitle = `Celebración de ${meta.firstForWhom}`;
+    checkoutState.celAutoFilledFor = meta.firstForWhom;
+  }
+
   const selectedLoad = getDateLoad(checkoutState.deliveryDate, settings);
 
   container.innerHTML = `
@@ -210,16 +249,17 @@ export function renderCheckout(container, callbacks) {
       </div>
 
       <div class="checkout-layout">
-        <!-- Columna 1: Fecha, hora y domicilio en El Coca -->
+        <!-- Columna 1: Fecha, hora y domicilio -->
         <div class="page-card">
           <div class="online-badge">🛵 100% Tienda Online · Entrega a domicilio en El Coca</div>
           <h2 style="margin:0 0 6px; font-family:var(--font-display);">1. Elige fecha y hora de entrega</h2>
-          <p style="margin:0 0 16px; color:var(--muted); font-size:0.9rem;">
-            Nuestro horario habitual es <strong>Viernes a Domingo de 1:00 pm a 5:00 pm</strong>.
-            ${settings.allowSpecialWeekdays ? 'De lunes a jueves puedes agendar bajo coordinación especial.' : ''}
+          <p style="margin:0 0 14px; color:var(--muted); font-size:0.9rem;">
+            ${meta.hasCake
+              ? '🎂 <strong>Pedidos bajo pedido / pasteles:</strong> 8:00 am – 3:00 pm.'
+              : '🥄 <strong>Cuchareables y postres semanales:</strong> 1:00 pm – 4:30 pm.'}
+            ${meta.isMixed ? ' (Pedido mixto: mostramos ambos horarios).' : ''}
           </p>
 
-          <!-- Calendario Mensual Interactivo -->
           <div class="cal-widget">
             <div class="cal-header">
               <button type="button" class="cal-nav-btn" id="calPrev" aria-label="Mes anterior">‹</button>
@@ -233,23 +273,23 @@ export function renderCheckout(container, callbacks) {
               ${buildCalendarCells(checkoutState.calYear, checkoutState.calMonth, checkoutState.deliveryDate, settings)}
             </div>
             <div class="cal-legend">
-              <span><i class="swatch" style="background:#FFFFFF;border:1.5px solid var(--celeste-300);"></i> Vie–Dom regular</span>
-              ${settings.allowSpecialWeekdays ? '<span><i class="swatch" style="background:#FFFDF8;border:1.5px solid #EFE2CA;"></i> Lun–Jue bajo coordinación</span>' : ''}
-              <span><i class="swatch" style="background:var(--brand-500);"></i> Seleccionado</span>
+              <span><i class="swatch" style="background:#FFFFFF;border:1.5px solid var(--celeste-300);"></i> Regular</span>
+              ${settings.allowSpecialWeekdays ? '<span><i class="swatch" style="background:#FFFDF8;border:1.5px solid #EFE2CA;"></i> Coord. especial</span>' : ''}
+              <span><i class="swatch" style="background:#FCEBEF;border:1.5px solid #F2B8C3;"></i> Cerrado</span>
+              <span><i class="swatch" style="background:var(--brand-500);"></i> Elegido</span>
             </div>
           </div>
 
-          <div style="margin:12px 0 18px; padding:10px 13px; border-radius:12px; background:${selectedLoad.isRegularDay ? 'var(--celeste-50)' : 'var(--amber-bg)'}; border:1px solid ${selectedLoad.isRegularDay ? 'var(--border)' : '#F2CFA0'}; font-size:0.86rem; font-weight:600;">
+          <div style="margin:12px 0 16px; padding:10px 13px; border-radius:12px; background:${selectedLoad.isRegularDay ? 'var(--celeste-50)' : 'var(--amber-bg)'}; border:1px solid ${selectedLoad.isRegularDay ? 'var(--border)' : '#F2CFA0'}; font-size:0.86rem; font-weight:600;">
             📅 Seleccionado: <strong>${formatHumanDate(checkoutState.deliveryDate, true)}</strong>
             · ${selectedLoad.remaining} cupo${selectedLoad.remaining === 1 ? '' : 's'} disponible${selectedLoad.remaining === 1 ? '' : 's'}
-            ${!selectedLoad.isRegularDay ? ' · <em>(Confirmaremos disponibilidad especial por WhatsApp)</em>' : ''}
+            ${!selectedLoad.isRegularDay ? ' · <em>(Confirmaremos disponibilidad por WhatsApp)</em>' : ''}
           </div>
 
-          <!-- Franja horaria -->
           <div class="field-group" style="margin-bottom:14px;">
             <label class="field-label">Franja horaria preferida</label>
             <div class="slot-grid">
-              ${(settings.timeSlots || []).map((slot) => `
+              ${availableSlots.map((slot) => `
                 <button type="button" class="slot-chip ${checkoutState.timeSlot === slot ? 'is-selected' : ''}" data-slot="${escapeAttr(slot)}">
                   ⏰ ${slot}
                 </button>
@@ -257,14 +297,14 @@ export function renderCheckout(container, callbacks) {
             </div>
           </div>
 
-          <div class="form-grid-2" style="margin-bottom:18px;">
+          <div class="form-grid-2" style="margin-bottom:14px;">
             <div class="field-group">
               <label class="field-label" for="ckExactTime">Hora exacta preferida (opcional)</label>
               <input class="input" type="time" id="ckExactTime" value="${escapeAttr(checkoutState.exactTime)}">
             </div>
             <div class="field-group">
               <label class="field-label" for="ckSector">Sector / Barrio en El Coca *</label>
-              <input class="input" type="text" id="ckSector" placeholder="Ej: Centro, El Paraíso, La Victoria" value="${escapeAttr(checkoutState.sector)}">
+              <input class="input" type="text" id="ckSector" placeholder="Ej: Centro, El Paraíso" value="${escapeAttr(checkoutState.sector)}">
             </div>
           </div>
 
@@ -273,17 +313,23 @@ export function renderCheckout(container, callbacks) {
             <input class="input" type="text" id="ckAddress" placeholder="Calles principales / número de casa" value="${escapeAttr(checkoutState.address)}">
           </div>
 
-          <div class="field-group">
+          <div class="field-group" style="margin-bottom:14px;">
             <label class="field-label" for="ckReference">Referencia para el repartidor *</label>
-            <input class="input" type="text" id="ckReference" placeholder="Ej: Casa celeste portón blanco junto a la farmacia" value="${escapeAttr(checkoutState.reference)}">
+            <input class="input" type="text" id="ckReference" placeholder="Ej: Casa celeste portón blanco" value="${escapeAttr(checkoutState.reference)}">
+          </div>
+
+          <!-- Advertencia clara de puntualidad -->
+          <div class="policy-alert-box">
+            <strong>⏰ Aviso importante de puntualidad:</strong><br>
+            Te pedimos estar puntual a la hora acordada porque tenemos más producción y entregas programadas. Si no es posible recibir o retirar a tiempo, tu pedido se reprogramará para el <strong>día siguiente</strong>. ¡Gracias por tu comprensión! 💙
           </div>
         </div>
 
-        <!-- Columna 2: Datos directos (sin cuenta) + Resumen -->
+        <!-- Columna 2: Datos, abono 50% + comprobante, resumen -->
         <div class="page-card">
           <div class="online-badge" style="background: var(--mint-bg); color: var(--mint);">✨ Sin registro ni contraseñas</div>
-          <h2 style="margin:0 0 6px; font-family:var(--font-display);">2. Tus datos rápidos</h2>
-          <p style="margin:0 0 16px; color:var(--muted); font-size:0.9rem;">
+          <h2 style="margin:0 0 6px; font-family:var(--font-display);">2. Tus datos y comprobante</h2>
+          <p style="margin:0 0 14px; color:var(--muted); font-size:0.9rem;">
             Si ya pediste antes, al escribir tu cédula autocompletamos tus datos.
           </p>
 
@@ -309,16 +355,58 @@ export function renderCheckout(container, callbacks) {
               </div>
             </div>
 
+            <!-- Política de pago: 50% en pasteles/eventos o 100% en postres -->
+            <div class="payment-split-box">
+              <strong style="font-family:var(--font-display); color:var(--brand-700);">
+                💳 ${totals.requiresDeposit ? 'Política de pago: Abono 50% + Saldo 50%' : 'Política de pago: Pago 100% transferencia'}
+              </strong>
+              ${totals.requiresDeposit ? `
+                <div class="payment-split-row">
+                  <span>Abono 50% para separar fecha (hoy):</span>
+                  <strong style="color:var(--brand-700);">${formatCurrency(totals.depositRequired)}</strong>
+                </div>
+                <div class="payment-split-row" style="color:var(--muted);">
+                  <span>Saldo 50% antes de la entrega:</span>
+                  <strong>${formatCurrency(totals.balanceLater)}</strong>
+                </div>
+              ` : `
+                <div class="payment-split-row">
+                  <span>Total a transferir para reservar stock:</span>
+                  <strong style="color:var(--brand-700);">${formatCurrency(totals.total)}</strong>
+                </div>
+              `}
+              <div class="kitty-note">
+                🐱 Nota tierna: Los gatitos de Mishu-K no tienen sueltos, así que preferimos <strong>transferencia bancaria</strong>.
+              </div>
+
+              <div class="field-group" style="margin-top:4px;">
+                <label class="field-label" for="ckDepositorName">Nombre de quien realiza el depósito / transferencia *</label>
+                <input class="input" type="text" id="ckDepositorName" placeholder="Ej: Nombre del titular de la cuenta" value="${escapeAttr(checkoutState.depositorName)}">
+              </div>
+
+              <label class="upload-drop" for="ckReceipt1">
+                ${checkoutState.paymentReceipt1
+                  ? `<img class="upload-preview-thumb" src="${checkoutState.paymentReceipt1}" alt="Comprobante 1">`
+                  : '<span style="font-size:1.5rem;">🧾</span>'
+                }
+                <div class="upload-drop-info">
+                  <strong>${checkoutState.paymentReceipt1 ? 'Comprobante cargado (toca para cambiar)' : `Subir comprobante ${totals.requiresDeposit ? 'del abono (50%)' : 'del pago'}`}</strong>
+                  <small>Opcional en prueba · También lo puedes enviar por WhatsApp</small>
+                </div>
+                <input type="file" id="ckReceipt1" accept="image/*" class="sr-only">
+              </label>
+            </div>
+
             <div class="field-group">
               <label class="field-label" for="ckNotes">Mensaje o nota adicional (opcional)</label>
               <textarea class="textarea" id="ckNotes" placeholder="Ej: Es sorpresa, escribirme antes de llegar...">${escapeHtml(checkoutState.notes)}</textarea>
             </div>
 
-            <!-- Guardar fecha especial para recordatorio futuro -->
+            <!-- Guardar fecha especial -->
             <div class="celebration-save-box">
               <label class="checkbox-row">
                 <input type="checkbox" id="ckSaveCel" ${checkoutState.saveCel ? 'checked' : ''}>
-                <span>🎂 ¿Es para un cumpleaños o aniversario? Guárdalo para que Mishu-K te recuerde agendar el próximo año</span>
+                <span>🎂 Guardar esta fecha para que Mishu-K me recuerde agendar el próximo año</span>
               </label>
               <div id="ckCelFields" class="${checkoutState.saveCel ? '' : 'hidden'}" style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
                 <input class="input" type="text" id="ckCelTitle" placeholder="Ej: Cumpleaños de mamá, Aniversario..." value="${escapeAttr(checkoutState.celTitle)}">
@@ -339,6 +427,7 @@ export function renderCheckout(container, callbacks) {
                   <div style="display:flex; justify-content:space-between; gap:8px; font-size:0.86rem; margin-bottom:6px;">
                     <span>
                       <strong>${it.qty}x ${escapeHtml(it.name)}</strong>
+                      ${it.forWhom ? `<br><small style="color:var(--brand-700);">🎂 Para: ${escapeHtml(it.forWhom)}</small>` : ''}
                       ${mx ? `<br><small style="color:var(--brand-600);">${escapeHtml(mx)}</small>` : ''}
                       ${it.dedication ? `<br><small style="color:var(--muted);">💌 "${escapeHtml(it.dedication)}"</small>` : ''}
                     </span>
@@ -357,8 +446,12 @@ export function renderCheckout(container, callbacks) {
               </div>
             </div>
 
-            <button type="submit" class="btn btn-primary btn-lg btn-block" ${selectedLoad.isFull ? 'disabled' : ''}>
-              ${selectedLoad.isFull ? 'Fecha llena — elige otro día' : 'Agendar mi pedido 💙'}
+            <button type="submit" class="btn btn-primary btn-lg btn-block" ${selectedLoad.isFull || selectedLoad.isBlocked ? 'disabled' : ''}>
+              ${selectedLoad.isBlocked
+                ? 'Día cerrado — elige otra fecha'
+                : selectedLoad.isFull
+                  ? 'Fecha llena — elige otro día'
+                  : 'Agendar mi pedido 💙'}
             </button>
           </form>
         </div>
@@ -371,19 +464,13 @@ export function renderCheckout(container, callbacks) {
 
   container.querySelector('#calPrev')?.addEventListener('click', () => {
     checkoutState.calMonth -= 1;
-    if (checkoutState.calMonth < 0) {
-      checkoutState.calMonth = 11;
-      checkoutState.calYear -= 1;
-    }
+    if (checkoutState.calMonth < 0) { checkoutState.calMonth = 11; checkoutState.calYear -= 1; }
     renderCheckout(container, callbacks);
   });
 
   container.querySelector('#calNext')?.addEventListener('click', () => {
     checkoutState.calMonth += 1;
-    if (checkoutState.calMonth > 11) {
-      checkoutState.calMonth = 0;
-      checkoutState.calYear += 1;
-    }
+    if (checkoutState.calMonth > 11) { checkoutState.calMonth = 0; checkoutState.calYear += 1; }
     renderCheckout(container, callbacks);
   });
 
@@ -413,8 +500,21 @@ export function renderCheckout(container, callbacks) {
   sync('#ckName', 'name');
   sync('#ckWhatsapp', 'whatsapp');
   sync('#ckEmail', 'email');
+  sync('#ckDepositorName', 'depositorName');
   sync('#ckNotes', 'notes');
   sync('#ckCelTitle', 'celTitle');
+
+  container.querySelector('#ckReceipt1')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      checkoutState.paymentReceipt1 = await compressImageFile(file, 640, 0.72);
+      callbacks.showToast('🧾 Comprobante cargado correctamente', 'success');
+      renderCheckout(container, callbacks);
+    } catch {
+      callbacks.showToast('No pudimos leer esa imagen. Intenta JPG o PNG.', 'warn');
+    }
+  });
 
   container.querySelector('#ckCelDays')?.addEventListener('change', (e) => {
     checkoutState.celDaysBefore = Number(e.target.value);
@@ -427,42 +527,25 @@ export function renderCheckout(container, callbacks) {
     celFields?.classList.toggle('hidden', !checkoutState.saveCel);
   });
 
-  // Autocompletado mágico por cédula
+  // Autocompletado por cédula
   const cedInput = container.querySelector('#ckCedula');
   cedInput?.addEventListener('input', (e) => {
     checkoutState.cedula = e.target.value;
     const found = findCustomerByCedula(e.target.value);
     if (found) {
-      if (!checkoutState.name && found.name) {
-        checkoutState.name = found.name;
-        const el = container.querySelector('#ckName');
-        if (el) el.value = found.name;
-      }
-      if (!checkoutState.whatsapp && found.whatsapp) {
-        checkoutState.whatsapp = found.whatsapp;
-        const el = container.querySelector('#ckWhatsapp');
-        if (el) el.value = found.whatsapp;
-      }
-      if (!checkoutState.email && found.email) {
-        checkoutState.email = found.email;
-        const el = container.querySelector('#ckEmail');
-        if (el) el.value = found.email;
-      }
-      if (!checkoutState.address && found.address) {
-        checkoutState.address = found.address;
-        const el = container.querySelector('#ckAddress');
-        if (el) el.value = found.address;
-      }
-      if (!checkoutState.sector && found.sector) {
-        checkoutState.sector = found.sector;
-        const el = container.querySelector('#ckSector');
-        if (el) el.value = found.sector;
-      }
-      if (!checkoutState.reference && found.reference) {
-        checkoutState.reference = found.reference;
-        const el = container.querySelector('#ckReference');
-        if (el) el.value = found.reference;
-      }
+      const fill = (sel, key) => {
+        if (!checkoutState[key] && found[key]) {
+          checkoutState[key] = found[key];
+          const el = container.querySelector(sel);
+          if (el) el.value = found[key];
+        }
+      };
+      fill('#ckName', 'name');
+      fill('#ckWhatsapp', 'whatsapp');
+      fill('#ckEmail', 'email');
+      fill('#ckAddress', 'address');
+      fill('#ckSector', 'sector');
+      fill('#ckReference', 'reference');
       callbacks.showToast(`💙 ¡Qué gusto verte de nuevo, ${found.name}! Autocompletamos tus datos.`, 'success');
     }
   });
@@ -481,17 +564,37 @@ export function renderCheckout(container, callbacks) {
       callbacks.showToast('Ingresa tu nombre y número de WhatsApp.', 'warn');
       return;
     }
+    if (!checkoutState.depositorName.trim()) {
+      callbacks.showToast('Ingresa el nombre de quien realiza el depósito o transferencia.', 'warn');
+      container.querySelector('#ckDepositorName')?.focus();
+      return;
+    }
 
     const load = getDateLoad(checkoutState.deliveryDate, settings);
+    if (load.isBlocked || load.isFull) {
+      callbacks.showToast('Esa fecha no está disponible. Elige otro día.', 'warn');
+      return;
+    }
+
+    const firstRefPhoto = cart.find((i) => i.referencePhoto)?.referencePhoto || '';
     const saved = saveOrder({
       deliveryDate: checkoutState.deliveryDate,
       timeSlot: checkoutState.timeSlot,
       exactTime: checkoutState.exactTime,
       isSpecialDay: !load.isRegularDay,
+      orderKind: meta.hasCake ? 'cake' : 'dessert',
+      paymentStatus: totals.requiresDeposit && checkoutState.paymentReceipt1 ? 'deposit' : (!totals.requiresDeposit && checkoutState.paymentReceipt1 ? 'paid' : 'unpaid'),
       deliveryMode: 'delivery',
       address: checkoutState.address.trim(),
       sector: checkoutState.sector.trim(),
       reference: checkoutState.reference.trim(),
+      forWhom: meta.firstForWhom,
+      depositorName: checkoutState.depositorName.trim(),
+      depositAmount: totals.requiresDeposit ? totals.depositRequired : (checkoutState.paymentReceipt1 ? totals.total : 0),
+      balanceDue: totals.requiresDeposit ? totals.balanceLater : (checkoutState.paymentReceipt1 ? 0 : totals.total),
+      referencePhoto: firstRefPhoto,
+      paymentReceipt1: checkoutState.paymentReceipt1,
+      paymentReceipt2: '',
       customer: {
         cedula: checkoutState.cedula.replace(/\D/g, ''),
         name: checkoutState.name.trim(),
@@ -506,9 +609,12 @@ export function renderCheckout(container, callbacks) {
       adminNotes: ''
     });
 
-    // Guardar fecha especial si el cliente marcó la casilla
+    // Descontar stock en vivo
+    decrementStockForItems(cart);
+
+    // Guardar fecha especial si aplica
     if (checkoutState.saveCel) {
-      const title = checkoutState.celTitle.trim() || `Celebración (${saved.items[0]?.name || 'Mishu-K'})`;
+      const title = checkoutState.celTitle.trim() || (meta.firstForWhom ? `Celebración de ${meta.firstForWhom}` : `Celebración (${saved.items[0]?.name || 'Mishu-K'})`);
       saveCelebration({
         customer: { ...saved.customer },
         type: 'cumpleanos',
@@ -516,16 +622,19 @@ export function renderCheckout(container, callbacks) {
         date: saved.deliveryDate,
         notifyDaysBefore: Number(checkoutState.celDaysBefore || 7),
         preferredProduct: saved.items.map((i) => i.name).join(', '),
-        channel: saved.customer.email ? 'whatsapp' : 'whatsapp',
-        notes: 'Guardado automáticamente al agendar pedido.'
+        channel: 'whatsapp',
+        notes: meta.firstForWhom ? `Pastel pedido para: ${meta.firstForWhom}` : 'Guardado automáticamente al agendar pedido.'
       });
     }
 
     clearCart();
+    checkoutState.paymentReceipt1 = '';
+    checkoutState.celAutoFilledFor = '';
     checkoutState.lastOrder = saved;
     callbacks.onCartUpdated();
     callbacks.onOrdersUpdated();
-    callbacks.showToast(`🎉 ¡Pedido #${saved.code} agendado con éxito!`, 'success');
+    playMeowChime();
+    callbacks.showToast(`🐱 ¡Miau! Pedido #${saved.code} agendado con éxito`, 'success');
     renderCheckout(container, callbacks);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
@@ -537,22 +646,25 @@ function renderConfirmation(container, order, settings, callbacks) {
   container.innerHTML = `
     <div class="container">
       <div class="confirm-card">
-        <div class="confirm-icon">💙</div>
+        <div class="meow-badge">🐱 ¡Miau! Mishu-K recibió tu pedido</div>
         <h2 style="margin:0; font-family:var(--font-display); font-size:1.75rem;">¡Pedido agendado con éxito!</h2>
-        <p style="margin:6px 0 0; color:var(--muted);">¡Gracias por tu compra, disfrútalo! Solo envíalo por WhatsApp para que Mishu-K te confirme tu cupo.</p>
+        <p style="margin:6px 0 0; color:var(--muted);">¡Gracias por tu compra, disfrútalo! Envíalo por WhatsApp para que Mishu-K te confirme tu cupo.</p>
         <div class="confirm-code">#${order.code}</div>
 
         <div class="confirm-summary">
           <p style="margin:0 0 6px;"><strong>📅 Entrega:</strong> ${formatHumanDate(order.deliveryDate, true)} · ${order.exactTime ? `${order.timeSlot} (aprox. ${order.exactTime})` : order.timeSlot}</p>
           <p style="margin:0 0 6px;"><strong>🛵 Domicilio El Coca:</strong> ${escapeHtml(order.address)}, ${escapeHtml(order.sector)}</p>
           <p style="margin:0 0 6px;"><strong>👤 Cliente:</strong> ${escapeHtml(order.customer.name)} · Cédula ${escapeHtml(order.customer.cedula)}</p>
+          ${order.forWhom ? `<p style="margin:0 0 6px;"><strong>🎂 ¿Para quién?:</strong> ${escapeHtml(order.forWhom)}</p>` : ''}
+          ${order.depositorName ? `<p style="margin:0 0 6px;"><strong>🏦 Depositante:</strong> ${escapeHtml(order.depositorName)}</p>` : ''}
           <hr style="border:0; border-top:1px dashed var(--border-strong); margin:10px 0;">
           ${order.items.map((i) => {
             const mx = formatMixSummary(i.mix);
             return `<p style="margin:0 0 4px;">• <strong>${i.qty}x ${escapeHtml(i.name)}</strong> (${formatCurrency(i.unitPrice * i.qty)})${mx ? ` — <em>${escapeHtml(mx)}</em>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</p>`;
           }).join('')}
           <p style="margin:10px 0 0; font-family:var(--font-display); font-size:1.08rem; color:var(--brand-700);">
-            Total estimado: ${formatCurrency(order.total)}
+            Total: ${formatCurrency(order.total)}
+            ${order.balanceDue > 0 && order.depositAmount > 0 ? `<br><small>Abono 50%: ${formatCurrency(order.depositAmount)} · Saldo antes de entrega: ${formatCurrency(order.balanceDue)}</small>` : ''}
           </p>
         </div>
 
@@ -589,7 +701,6 @@ function renderConfirmation(container, order, settings, callbacks) {
 
 function buildCalendarCells(year, month, selectedYmd, settings) {
   const firstDay = new Date(year, month, 1);
-  // Lunes=0 .. Domingo=6
   const startOffset = (firstDay.getDay() + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const today = todayYMD();
@@ -604,23 +715,25 @@ function buildCalendarCells(year, month, selectedYmd, settings) {
     const isPast = ymd < today;
     const load = getDateLoad(ymd, settings);
     const blockedWeekday = !load.isRegularDay && !settings.allowSpecialWeekdays;
-    const disabled = isPast || load.isFull || blockedWeekday;
+    const disabled = isPast || load.isFull || blockedWeekday || load.isBlocked;
     const isSelected = ymd === selectedYmd;
 
     const classes = ['cal-day'];
-    if (isPast || load.isFull || blockedWeekday) classes.push('is-past');
+    if (load.isBlocked && !isPast) classes.push('is-blocked');
+    else if (isPast || load.isFull || blockedWeekday) classes.push('is-past');
     else if (load.isRegularDay) classes.push('is-regular');
     else classes.push('is-special');
     if (isSelected) classes.push('is-selected');
 
     let sub = '';
-    if (load.isFull && !isPast) sub = 'Lleno';
+    if (load.isBlocked && !isPast) sub = 'Cerrado';
+    else if (load.isFull && !isPast) sub = 'Lleno';
     else if (!isPast && !blockedWeekday) {
       sub = load.isRegularDay ? `${load.remaining} cup.` : 'Coord.';
     }
 
     cells.push(`
-      <button type="button" class="${classes.join(' ')}" data-cal-date="${ymd}" ${disabled ? 'disabled' : ''} aria-label="${formatHumanDate(ymd, true)}">
+      <button type="button" class="${classes.join(' ')}" data-cal-date="${ymd}" ${disabled ? 'disabled' : ''} aria-label="${formatHumanDate(ymd, true)}${load.isBlocked ? ' (Cerrado)' : ''}">
         <span>${day}</span>
         ${sub ? `<small>${sub}</small>` : ''}
       </button>

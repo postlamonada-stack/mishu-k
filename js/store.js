@@ -1,17 +1,23 @@
-// Almacenamiento local, helpers de fechas seguras, carrito, clientes, celebraciones y codec ?import=
+// Almacenamiento local v2: stock en vivo, compresión de fotos, días bloqueados, fidelidad, Top 10 y reseñas moderadas
 import {
   DEFAULT_SETTINGS,
   DEFAULT_TEMPLATES,
+  DEFAULT_STOCK,
+  PRODUCTS,
   createSeedOrders,
-  createSeedCelebrations
+  createSeedCelebrations,
+  createSeedReviews
 } from './data.js';
 
 const KEYS = {
+  version: 'mishuk_version_v2',
   orders: 'mishuk_orders_v1',
   settings: 'mishuk_settings_v1',
   customers: 'mishuk_customers_v1',
   cart: 'mishuk_cart_v1',
-  celebrations: 'mishuk_celebrations_v1'
+  celebrations: 'mishuk_celebrations_v1',
+  stock: 'mishuk_stock_v2',
+  reviews: 'mishuk_reviews_v2'
 };
 
 // ---------- Fechas locales (NUNCA usar new Date("YYYY-MM-DD")) ----------
@@ -57,13 +63,266 @@ export function formatMonthYear(year, monthIndex) {
   return `${label.charAt(0).toUpperCase() + label.slice(1)} ${year}`;
 }
 
+export function formatCurrency(value) {
+  const num = Number(value || 0);
+  return `$${num.toFixed(2)}`;
+}
+
+// ---------- Helpers de Storage ----------
+function readJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJSON(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function initStore() {
+  const isFirstV2 = localStorage.getItem(KEYS.version) !== '2';
+
+  if (!localStorage.getItem(KEYS.settings)) {
+    writeJSON(KEYS.settings, DEFAULT_SETTINGS);
+  } else if (isFirstV2) {
+    const prev = readJSON(KEYS.settings, {});
+    writeJSON(KEYS.settings, {
+      ...DEFAULT_SETTINGS,
+      ...prev,
+      cakeTimeSlots: prev.cakeTimeSlots || DEFAULT_SETTINGS.cakeTimeSlots,
+      dessertTimeSlots: prev.dessertTimeSlots || DEFAULT_SETTINGS.dessertTimeSlots,
+      cuchareablePrice: prev.cuchareablePrice ?? DEFAULT_SETTINGS.cuchareablePrice,
+      tartaVascaSlicePrice: prev.tartaVascaSlicePrice ?? DEFAULT_SETTINGS.tartaVascaSlicePrice,
+      tartaVascaWholePrice: prev.tartaVascaWholePrice ?? DEFAULT_SETTINGS.tartaVascaWholePrice,
+      loyaltyGoal: prev.loyaltyGoal ?? DEFAULT_SETTINGS.loyaltyGoal,
+      blockedDates: Array.isArray(prev.blockedDates) ? prev.blockedDates : [],
+      templates: {
+        ...DEFAULT_TEMPLATES,
+        ...(prev.templates || {})
+      }
+    });
+  }
+
+  if (!localStorage.getItem(KEYS.orders)) {
+    const seed = createSeedOrders();
+    writeJSON(KEYS.orders, seed);
+    seed.forEach((o) => upsertCustomerFromOrder(o));
+  } else if (isFirstV2) {
+    // Mantener pedidos reales (!isDemo) y refrescar los de demo con estructura v2 (incluye mañana)
+    const realOrders = getOrders().filter((o) => !o.isDemo);
+    const seed = createSeedOrders();
+    writeJSON(KEYS.orders, [...realOrders, ...seed]);
+    seed.forEach((o) => upsertCustomerFromOrder(o));
+  }
+
+  if (!localStorage.getItem(KEYS.celebrations)) {
+    writeJSON(KEYS.celebrations, createSeedCelebrations());
+  }
+
+  if (!localStorage.getItem(KEYS.stock) || isFirstV2) {
+    const prevStock = readJSON(KEYS.stock, {});
+    writeJSON(KEYS.stock, { ...DEFAULT_STOCK, ...prevStock });
+  }
+
+  if (!localStorage.getItem(KEYS.reviews)) {
+    writeJSON(KEYS.reviews, createSeedReviews());
+  }
+
+  if (isFirstV2) {
+    localStorage.setItem(KEYS.version, '2');
+  }
+}
+
+// ---------- Settings ----------
+export function getSettings() {
+  const stored = readJSON(KEYS.settings, {});
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    blockedDates: Array.isArray(stored.blockedDates) ? stored.blockedDates : [],
+    cakeTimeSlots: Array.isArray(stored.cakeTimeSlots) && stored.cakeTimeSlots.length ? stored.cakeTimeSlots : DEFAULT_SETTINGS.cakeTimeSlots,
+    dessertTimeSlots: Array.isArray(stored.dessertTimeSlots) && stored.dessertTimeSlots.length ? stored.dessertTimeSlots : DEFAULT_SETTINGS.dessertTimeSlots,
+    templates: {
+      ...DEFAULT_TEMPLATES,
+      ...(stored.templates || {})
+    }
+  };
+}
+
+export function saveSettings(patch) {
+  const current = getSettings();
+  const next = {
+    ...current,
+    ...patch,
+    templates: {
+      ...current.templates,
+      ...(patch.templates || {})
+    }
+  };
+  writeJSON(KEYS.settings, next);
+  return next;
+}
+
+// ---------- Precios dinámicos desde Ajustes ----------
+export function getEffectiveProduct(product, settings = getSettings()) {
+  if (!product) return product;
+  if (product.usesCuchareablePrice) {
+    const p = Number(settings.cuchareablePrice ?? product.price);
+    return {
+      ...product,
+      price: p,
+      priceLabel: formatCurrency(p),
+      sizes: (product.sizes || []).map((s) => ({ ...s, price: p }))
+    };
+  }
+  if (product.usesTartaVascaPrice) {
+    const slice = Number(settings.tartaVascaSlicePrice ?? 4.50);
+    const whole = Number(settings.tartaVascaWholePrice ?? 28.00);
+    return {
+      ...product,
+      price: slice,
+      priceLabel: `Desde ${formatCurrency(slice)}`,
+      sizes: [
+        { id: 'slice', label: 'Porción individual', price: slice },
+        { id: 'whole', label: 'Torta entera · 8 porciones', price: whole }
+      ]
+    };
+  }
+  return product;
+}
+
+// ---------- Compresión de imágenes (fotos de referencia y comprobantes) ----------
+export function compressImageFile(file, maxDim = 640, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) {
+      reject(new Error('Archivo de imagen inválido'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Imagen no compatible'));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        try {
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// ---------- Stock en vivo ----------
+export function getStockMap() {
+  const stored = readJSON(KEYS.stock, {});
+  return { ...DEFAULT_STOCK, ...stored };
+}
+
+export function getProductStock(productId) {
+  const prod = PRODUCTS.find((p) => p.id === productId);
+  if (!prod || !prod.trackStock) return null;
+  const map = getStockMap();
+  return Math.max(0, Number(map[productId] ?? prod.defaultStock ?? 0));
+}
+
+export function setProductStock(productId, qty) {
+  const map = getStockMap();
+  map[productId] = Math.max(0, Math.floor(Number(qty || 0)));
+  writeJSON(KEYS.stock, map);
+  return map[productId];
+}
+
+export function adjustProductStock(productId, delta) {
+  const current = getProductStock(productId);
+  if (current === null) return null;
+  return setProductStock(productId, current + delta);
+}
+
+export function decrementStockForItems(items) {
+  const map = getStockMap();
+  let changed = false;
+  (items || []).forEach((it) => {
+    const prod = PRODUCTS.find((p) => p.id === it.productId);
+    if (!prod || !prod.trackStock) return;
+    const current = Math.max(0, Number(map[it.productId] ?? prod.defaultStock ?? 0));
+    map[it.productId] = Math.max(0, current - Number(it.qty || 1));
+    changed = true;
+  });
+  if (changed) writeJSON(KEYS.stock, map);
+  return map;
+}
+
+export function getCartQtyForProduct(productId) {
+  return getCart()
+    .filter((i) => i.productId === productId)
+    .reduce((acc, i) => acc + Number(i.qty || 1), 0);
+}
+
+// ---------- Días bloqueados / festivos ----------
+export function getBlockedDateEntry(ymd, settings = getSettings()) {
+  const list = Array.isArray(settings.blockedDates) ? settings.blockedDates : [];
+  return list.find((b) => (typeof b === 'string' ? b === ymd : b.date === ymd)) || null;
+}
+
+export function isDateBlocked(ymd, settings = getSettings()) {
+  return Boolean(getBlockedDateEntry(ymd, settings));
+}
+
+export function toggleBlockedDate(ymd, reason = 'Día cerrado / Feriado') {
+  const settings = getSettings();
+  const list = (settings.blockedDates || []).map((b) =>
+    typeof b === 'string' ? { date: b, reason: 'Día cerrado / Feriado' } : b
+  );
+  const idx = list.findIndex((b) => b.date === ymd);
+  let blockedNow = false;
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    blockedNow = false;
+  } else {
+    list.push({ date: ymd, reason: (reason || 'Día cerrado / Feriado').trim() });
+    blockedNow = true;
+  }
+  saveSettings({ blockedDates: list });
+  return blockedNow;
+}
+
 export function getNextOpenDate(settings = getSettings()) {
   const openDays = Array.isArray(settings.openDays) && settings.openDays.length ? settings.openDays : [5, 6, 0];
   const base = new Date();
   for (let i = 0; i < 60; i++) {
     const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
     const ymd = formatYMD(d);
-    if (openDays.includes(d.getDay())) {
+    if (openDays.includes(d.getDay()) && !isDateBlocked(ymd, settings)) {
       const load = getDateLoad(ymd, settings);
       if (!load.isFull) return ymd;
     }
@@ -88,72 +347,6 @@ export function daysUntilNextOccurrence(ymd) {
   };
 }
 
-export function formatCurrency(value) {
-  const num = Number(value || 0);
-  return `$${num.toFixed(2)}`;
-}
-
-// ---------- Helpers de Storage ----------
-function readJSON(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw);
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJSON(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage lleno o bloqueado
-  }
-}
-
-export function initStore() {
-  if (!localStorage.getItem(KEYS.settings)) {
-    writeJSON(KEYS.settings, DEFAULT_SETTINGS);
-  }
-  if (!localStorage.getItem(KEYS.orders)) {
-    const seed = createSeedOrders();
-    writeJSON(KEYS.orders, seed);
-    seed.forEach((o) => upsertCustomerFromOrder(o));
-  }
-  if (!localStorage.getItem(KEYS.celebrations)) {
-    const seedCels = createSeedCelebrations();
-    writeJSON(KEYS.celebrations, seedCels);
-  }
-}
-
-// ---------- Settings ----------
-export function getSettings() {
-  const stored = readJSON(KEYS.settings, {});
-  return {
-    ...DEFAULT_SETTINGS,
-    ...stored,
-    templates: {
-      ...DEFAULT_TEMPLATES,
-      ...(stored.templates || {})
-    }
-  };
-}
-
-export function saveSettings(patch) {
-  const current = getSettings();
-  const next = {
-    ...current,
-    ...patch,
-    templates: {
-      ...current.templates,
-      ...(patch.templates || {})
-    }
-  };
-  writeJSON(KEYS.settings, next);
-  return next;
-}
-
 // ---------- Carrito ----------
 export function getCart() {
   return readJSON(KEYS.cart, []);
@@ -176,7 +369,15 @@ export function addToCart(item) {
 export function updateCartQty(index, delta) {
   const cart = getCart();
   if (!cart[index]) return cart;
-  cart[index].qty = Math.max(0, (cart[index].qty || 1) + delta);
+  const item = cart[index];
+  const nextQty = Math.max(0, (item.qty || 1) + delta);
+  if (delta > 0) {
+    const stock = getProductStock(item.productId);
+    if (stock !== null && nextQty > stock) {
+      return cart;
+    }
+  }
+  cart[index].qty = nextQty;
   if (cart[index].qty === 0) cart.splice(index, 1);
   return saveCart(cart);
 }
@@ -191,16 +392,36 @@ export function clearCart() {
   return saveCart([]);
 }
 
+export function getCartOrderMeta(cart = getCart()) {
+  const hasCake = cart.some((it) => {
+    const p = PRODUCTS.find((x) => x.id === it.productId);
+    return p?.category === 'pasteles' || p?.requiresDeposit || p?.isEvent;
+  });
+  const hasDessert = cart.some((it) => {
+    const p = PRODUCTS.find((x) => x.id === it.productId);
+    return p && (p.category === 'cuchareables' || p.category === 'postres' || p.category === 'temporada');
+  });
+  const firstForWhom = cart.find((it) => it.forWhom && it.forWhom.trim())?.forWhom?.trim() || '';
+  return { hasCake, hasDessert, isMixed: hasCake && hasDessert, requiresDeposit: hasCake, firstForWhom };
+}
+
 export function getCartTotals(settings = getSettings()) {
   const cart = getCart();
+  const meta = getCartOrderMeta(cart);
   const itemCount = cart.reduce((acc, it) => acc + Number(it.qty || 1), 0);
   const subtotal = cart.reduce((acc, it) => acc + Number(it.unitPrice || 0) * Number(it.qty || 1), 0);
   const deliveryFee = itemCount > 0 ? Number(settings.deliveryFee ?? 2.00) : 0;
+  const total = subtotal + deliveryFee;
+  const depositRequired = meta.requiresDeposit ? Number((total * 0.5).toFixed(2)) : total;
+  const balanceLater = meta.requiresDeposit ? Number((total - depositRequired).toFixed(2)) : 0;
   return {
     itemCount,
     subtotal,
     deliveryFee,
-    total: subtotal + deliveryFee
+    total,
+    depositRequired,
+    balanceLater,
+    requiresDeposit: meta.requiresDeposit
   };
 }
 
@@ -209,7 +430,7 @@ export function formatMixSummary(mix) {
   return mix.filter((m) => Number(m.qty) > 0).map((m) => `${m.qty}x ${m.label}`).join(', ');
 }
 
-// ---------- Clientes (base por cédula para futuras cuentas) ----------
+// ---------- Clientes (base por cédula para futuras cuentas, fidelidad y Top 10) ----------
 export function normalizeCedula(val) {
   return String(val || '').replace(/\D/g, '');
 }
@@ -262,6 +483,8 @@ export function findCustomerByCedula(cedula) {
 export function getDirectorySummary() {
   const orders = getOrders();
   const celebrations = getCelebrations();
+  const settings = getSettings();
+  const goal = Math.max(1, Number(settings.loyaltyGoal || 15));
   const map = new Map();
 
   const ensure = (cust) => {
@@ -277,6 +500,8 @@ export function getDirectorySummary() {
         orderCount: 0,
         celebrationCount: 0,
         totalSpent: 0,
+        loyaltyStamps: 0,
+        loyaltyGoal: goal,
         lastOrderDate: ''
       });
     }
@@ -293,6 +518,7 @@ export function getDirectorySummary() {
     if (o.status !== 'cancelled') {
       row.orderCount += 1;
       row.totalSpent += Number(o.total || 0);
+      row.loyaltyStamps = row.orderCount % goal === 0 && row.orderCount > 0 ? goal : row.orderCount % goal;
     }
     if (!row.lastOrderDate || (o.deliveryDate && o.deliveryDate > row.lastOrderDate)) {
       row.lastOrderDate = o.deliveryDate || '';
@@ -305,13 +531,68 @@ export function getDirectorySummary() {
     row.celebrationCount += 1;
   });
 
-  return Array.from(map.values()).sort((a, b) => (b.orderCount + b.celebrationCount) - (a.orderCount + a.celebrationCount));
+  return Array.from(map.values()).sort((a, b) => b.orderCount - a.orderCount || b.totalSpent - a.totalSpent);
+}
+
+export function getCustomerLoyalty(query, settings = getSettings()) {
+  const goal = Math.max(1, Number(settings.loyaltyGoal || 15));
+  const orders = findOrdersByIdentifier(query).filter((o) => o.status !== 'cancelled');
+  const count = orders.length;
+  const completedRewards = Math.floor(count / goal);
+  const currentProgress = count % goal;
+  const rewardReady = count > 0 && currentProgress === 0;
+  const stamps = rewardReady ? goal : currentProgress;
+  return {
+    count,
+    goal,
+    stamps,
+    remaining: rewardReady ? 0 : goal - currentProgress,
+    completedRewards,
+    rewardReady
+  };
+}
+
+export function getTopClientsOfYear(limit = 10) {
+  const year = String(new Date().getFullYear());
+  const orders = getOrders().filter((o) => {
+    if (o.status === 'cancelled') return false;
+    const d = o.deliveryDate || o.createdAt || '';
+    return d.startsWith(year);
+  });
+  const map = new Map();
+  orders.forEach((o) => {
+    const key = normalizeCedula(o.customer?.cedula) || normalizePhone(o.customer?.whatsapp) || o.customer?.name;
+    if (!key) return;
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        name: o.customer?.name || 'Cliente Mishu-K',
+        whatsapp: o.customer?.whatsapp || '',
+        cedula: o.customer?.cedula || '',
+        orderCount: 0,
+        totalSpent: 0
+      });
+    }
+    const row = map.get(key);
+    row.orderCount += 1;
+    row.totalSpent += Number(o.total || 0);
+  });
+  return Array.from(map.values())
+    .sort((a, b) => b.orderCount - a.orderCount || b.totalSpent - a.totalSpent)
+    .slice(0, limit);
 }
 
 // ---------- Pedidos CRUD ----------
 export function getOrders() {
   const list = readJSON(KEYS.orders, []);
   return Array.isArray(list) ? list : [];
+}
+
+export function getTomorrowOrders() {
+  const tomorrow = addDaysYMD(todayYMD(), 1);
+  return getOrders()
+    .filter((o) => o.deliveryDate === tomorrow && o.status !== 'cancelled')
+    .sort((a, b) => (a.exactTime || a.timeSlot || '').localeCompare(b.exactTime || b.timeSlot || ''));
 }
 
 function generateOrderCode() {
@@ -337,7 +618,14 @@ export function saveOrder(order) {
   } else {
     orders.unshift(record);
   }
-  writeJSON(KEYS.orders, orders);
+  const ok = writeJSON(KEYS.orders, orders);
+  if (!ok) {
+    // Fallback sin imágenes embebidas si localStorage está lleno
+    const light = { ...record, referencePhoto: '', paymentReceipt1: '', paymentReceipt2: '' };
+    if (existingIdx >= 0) orders[existingIdx] = light;
+    else orders[0] = light;
+    writeJSON(KEYS.orders, orders);
+  }
   upsertCustomerFromOrder(record);
   return record;
 }
@@ -347,7 +635,8 @@ export function updateOrder(id, patch) {
   const idx = orders.findIndex((o) => o.id === id);
   if (idx < 0) return null;
   orders[idx] = { ...orders[idx], ...patch };
-  writeJSON(KEYS.orders, orders);
+  const ok = writeJSON(KEYS.orders, orders);
+  if (!ok) return null;
   return orders[idx];
 }
 
@@ -362,22 +651,28 @@ export function clearDemoOrders() {
   writeJSON(KEYS.orders, orders);
   const cels = getCelebrations().filter((c) => !c.isDemo);
   writeJSON(KEYS.celebrations, cels);
-  return { orders, celebrations: cels };
+  const revs = getReviews().filter((r) => !r.isDemo);
+  writeJSON(KEYS.reviews, revs);
+  return { orders, celebrations: cels, reviews: revs };
 }
 
 export function getDateLoad(ymd, settings = getSettings()) {
   const orders = getOrders();
   const count = orders.filter((o) => o.deliveryDate === ymd && o.status !== 'cancelled').length;
-  const capacity = Math.max(1, Number(settings.dailyCapacity || 6));
+  const capacity = Math.max(1, Number(settings.dailyCapacity || 8));
   const remaining = Math.max(0, capacity - count);
   const day = parseLocalDate(ymd).getDay();
   const isRegularDay = (settings.openDays || [5, 6, 0]).includes(day);
+  const blockedEntry = getBlockedDateEntry(ymd, settings);
+  const blocked = Boolean(blockedEntry);
   return {
     count,
     capacity,
     remaining,
     isFull: count >= capacity,
-    isRegularDay
+    isRegularDay,
+    isBlocked: blocked,
+    blockedReason: blockedEntry ? (typeof blockedEntry === 'string' ? 'Cerrado' : blockedEntry.reason) : ''
   };
 }
 
@@ -391,7 +686,7 @@ export function findOrdersByIdentifier(query) {
       const ced = normalizeCedula(o.customer?.cedula);
       const tel = normalizePhone(o.customer?.whatsapp);
       if (code && (code === raw || code.replace('#', '') === raw.replace('#', ''))) return true;
-      if (digits.length >= 6 && (ced.includes(digits) || tel.includes(digits) || digits.endsWith(tel.slice(-8)))) return true;
+      if (digits.length >= 6 && (ced.includes(digits) || tel.includes(digits) || (tel.length >= 8 && digits.endsWith(tel.slice(-8))))) return true;
       return false;
     })
     .sort((a, b) => (b.deliveryDate || '').localeCompare(a.deliveryDate || ''));
@@ -414,11 +709,8 @@ export function saveCelebration(cel) {
     createdAt: cel.createdAt || new Date().toISOString()
   };
   const idx = list.findIndex((c) => c.id === record.id);
-  if (idx >= 0) {
-    list[idx] = record;
-  } else {
-    list.unshift(record);
-  }
+  if (idx >= 0) list[idx] = record;
+  else list.unshift(record);
   writeJSON(KEYS.celebrations, list);
   if (record.customer) upsertCustomer(record.customer);
   return record;
@@ -463,6 +755,51 @@ export function getDueCelebrations() {
     .sort((a, b) => a._daysLeft - b._daysLeft);
 }
 
+// ---------- Reseñas Moderadas ----------
+export function getReviews() {
+  const list = readJSON(KEYS.reviews, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function getApprovedReviews() {
+  return getReviews().filter((r) => r.status === 'approved');
+}
+
+export function getPendingReviews() {
+  return getReviews().filter((r) => r.status === 'pending');
+}
+
+export function submitReview({ customerName, rating = 5, comment, productTag = '' }) {
+  const list = getReviews();
+  const rec = {
+    id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    customerName: String(customerName || '').trim() || 'Cliente Mishu-K',
+    rating: Math.min(5, Math.max(1, Number(rating || 5))),
+    productTag: String(productTag || '').trim(),
+    comment: String(comment || '').trim(),
+    status: 'pending', // Privada hasta que Mishito la apruebe
+    createdAt: new Date().toISOString()
+  };
+  list.unshift(rec);
+  writeJSON(KEYS.reviews, list);
+  return rec;
+}
+
+export function updateReviewStatus(id, status) {
+  const list = getReviews();
+  const idx = list.findIndex((r) => r.id === id);
+  if (idx < 0) return null;
+  list[idx] = { ...list[idx], status };
+  writeJSON(KEYS.reviews, list);
+  return list[idx];
+}
+
+export function deleteReview(id) {
+  const list = getReviews().filter((r) => r.id !== id);
+  writeJSON(KEYS.reviews, list);
+  return list;
+}
+
 // ---------- Codec UTF-8 seguro Base64URL para compartir pedidos y fechas ($0 sin servidor) ----------
 function utf8ToBase64Url(str) {
   const bytes = new TextEncoder().encode(str);
@@ -481,8 +818,10 @@ function base64UrlToUtf8(b64url) {
 }
 
 export function encodeOrderToParam(order) {
+  // NO incluir DataURLs base64 en la URL para mantener el link corto
+  const hasRefPhoto = Boolean(order.referencePhoto || (order.items || []).some((i) => i.referencePhoto));
   const compact = {
-    v: 1,
+    v: 2,
     t: 'order',
     code: order.code,
     d: order.deliveryDate,
@@ -492,6 +831,12 @@ export function encodeOrderToParam(order) {
     ad: order.address || '',
     sc: order.sector || '',
     rf: order.reference || '',
+    fw: order.forWhom || '',
+    dn: order.depositorName || '',
+    da: Number(order.depositAmount || 0),
+    bd: Number(order.balanceDue || 0),
+    hr: hasRefPhoto ? 1 : 0,
+    hc: order.paymentReceipt1 ? 1 : 0,
     c: order.customer,
     it: (order.items || []).map((i) => ({
       pid: i.productId,
@@ -502,6 +847,8 @@ export function encodeOrderToParam(order) {
       q: i.qty,
       fl: i.flavor || '',
       fi: i.filling || '',
+      cc: i.cakeColor || '',
+      fw: i.forWhom || '',
       ded: i.dedication || '',
       nt: i.notes || '',
       mx: i.mix || null
@@ -522,7 +869,7 @@ export function decodeOrderFromParam(str) {
     return {
       code: data.code,
       status: 'pending',
-      paymentStatus: 'unpaid',
+      paymentStatus: data.da > 0 && data.bd > 0 ? 'deposit' : 'unpaid',
       deliveryDate: data.d || todayYMD(),
       timeSlot: data.ts || '14:00 - 15:00',
       exactTime: data.et || '',
@@ -531,6 +878,12 @@ export function decodeOrderFromParam(str) {
       address: data.ad || '',
       sector: data.sc || '',
       reference: data.rf || '',
+      forWhom: data.fw || '',
+      depositorName: data.dn || '',
+      depositAmount: Number(data.da || 0),
+      balanceDue: Number(data.bd || 0),
+      hasRefPhotoFlag: Boolean(data.hr),
+      hasReceipt1Flag: Boolean(data.hc),
       customer: data.c || {},
       items: data.it.map((i) => ({
         productId: i.pid || '',
@@ -541,6 +894,8 @@ export function decodeOrderFromParam(str) {
         qty: Number(i.q || 1),
         flavor: i.fl || '',
         filling: i.fi || '',
+        cakeColor: i.cc || '',
+        forWhom: i.fw || '',
         dedication: i.ded || '',
         notes: i.nt || '',
         mix: i.mx || null
@@ -558,7 +913,7 @@ export function decodeOrderFromParam(str) {
 
 export function encodeCelebrationToParam(cel) {
   const compact = {
-    v: 1,
+    v: 2,
     t: 'cel',
     c: cel.customer,
     tp: cel.type || 'cumpleanos',
@@ -620,11 +975,14 @@ export function buildCelebrationImportUrl(cel) {
 export function exportBackupJSON() {
   const payload = {
     app: 'Mishu-K',
+    version: 2,
     exportedAt: new Date().toISOString(),
     settings: getSettings(),
     orders: getOrders(),
     celebrations: getCelebrations(),
-    customers: getCustomers()
+    customers: getCustomers(),
+    stock: getStockMap(),
+    reviews: getReviews()
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   triggerDownload(blob, `mishuk-respaldo-${todayYMD()}.json`);
@@ -635,6 +993,8 @@ export function importBackupJSON(jsonText) {
   if (Array.isArray(parsed.orders)) writeJSON(KEYS.orders, parsed.orders);
   if (Array.isArray(parsed.celebrations)) writeJSON(KEYS.celebrations, parsed.celebrations);
   if (parsed.customers && typeof parsed.customers === 'object') writeJSON(KEYS.customers, parsed.customers);
+  if (parsed.stock && typeof parsed.stock === 'object') writeJSON(KEYS.stock, { ...DEFAULT_STOCK, ...parsed.stock });
+  if (Array.isArray(parsed.reviews)) writeJSON(KEYS.reviews, parsed.reviews);
   if (parsed.settings && typeof parsed.settings === 'object') writeJSON(KEYS.settings, { ...DEFAULT_SETTINGS, ...parsed.settings });
   return {
     ordersCount: getOrders().length,
@@ -643,7 +1003,7 @@ export function importBackupJSON(jsonText) {
 }
 
 export function exportOrdersCSV() {
-  const headers = ['Código', 'Estado', 'Pago', 'Fecha Entrega', 'Horario', 'Cédula', 'Cliente', 'WhatsApp', 'Correo', 'Dirección', 'Productos', 'Total'];
+  const headers = ['Código', 'Estado', 'Pago', 'Fecha Entrega', 'Horario', 'Cédula', 'Cliente', 'WhatsApp', 'Correo', 'Para quién', 'Depositante', 'Saldo', 'Dirección', 'Productos', 'Total'];
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = getOrders().map((o) => {
     const prods = (o.items || []).map((i) => {
@@ -660,6 +1020,9 @@ export function exportOrdersCSV() {
       o.customer?.name || '',
       o.customer?.whatsapp || '',
       o.customer?.email || '',
+      o.forWhom || '',
+      o.depositorName || '',
+      Number(o.balanceDue || 0).toFixed(2),
       `${o.address || ''} ${o.sector ? '- ' + o.sector : ''}`.trim(),
       prods,
       Number(o.total || 0).toFixed(2)
