@@ -14,6 +14,7 @@ import {
   getEffectiveProduct,
   getProductStock,
   getCartQtyForProduct,
+  getCartTotals,
   getNextOpenDate,
   formatHumanDate,
   formatCurrency,
@@ -26,6 +27,32 @@ import { buildWhatsAppQuoteUrl } from './notifications.js';
 
 let selectedFlavorIdx = 0;
 let postresSubView = 'hub'; // 'hub' | 'cuchareables' | 'porcion'
+let pastelesTab = 'cotizador'; // 'cotizador' | 'trabajos'
+let cakeQuoteState = {
+  tierId: 'p8_10',
+  flavor: 'Vainilla',
+  filling: 'Ganache de chocolate',
+  forWhom: '',
+  cakeColor: '',
+  dedication: '',
+  notes: '',
+  referencePhoto: '',
+  qty: 1
+};
+
+function resetCakeQuoteState() {
+  cakeQuoteState = {
+    tierId: 'p8_10',
+    flavor: CAKE_FLAVORS[0] || 'Vainilla',
+    filling: CAKE_FILLINGS[0] || 'Ganache de chocolate',
+    forWhom: '',
+    cakeColor: '',
+    dedication: '',
+    notes: '',
+    referencePhoto: '',
+    qty: 1
+  };
+}
 
 // ---------- 1. PORTADA LIMPIA (SOLO 4 SECCIONES, CERO REPETICIÓN) ----------
 export function renderStorefront(container, callbacks) {
@@ -146,6 +173,8 @@ export function renderCategoryPage(container, categoryId, callbacks) {
   const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES[0];
 
   if (cat.id === 'pasteles') {
+    pastelesTab = 'cotizador';
+    resetCakeQuoteState();
     renderPastelesPage(container, cat, settings, callbacks);
     return;
   }
@@ -190,9 +219,123 @@ export function renderCategoryPage(container, categoryId, callbacks) {
   });
 }
 
-// ---------- Subpágina: PASTELES PERSONALIZADOS (Info + Formulario + Portafolio) ----------
+// ---------- Subpágina: PASTELES PERSONALIZADOS (2 pestañas: Cotizador todo-en-uno | Otros trabajos) ----------
 function renderPastelesPage(container, cat, settings, callbacks) {
-  const waQuoteUrl = buildWhatsAppQuoteUrl('Pastel personalizado (+15 porciones o diseño muy elaborado)', settings);
+  const isQuoter = pastelesTab === 'cotizador';
+  const currentTier = cakeQuoteState.tierId === 'custom_wa'
+    ? null
+    : (CAKE_TIERS.find((t) => t.id === cakeQuoteState.tierId) || CAKE_TIERS[1]);
+  const isCustomWa = cakeQuoteState.tierId === 'custom_wa';
+  const isFixedMini = Boolean(currentTier?.fixedRecipe);
+
+  const effectiveFlavor = isFixedMini ? (currentTier.fixedFlavor || 'Vainilla') : cakeQuoteState.flavor;
+  const effectiveFilling = isFixedMini ? (currentTier.fixedFilling || 'Manjar (fijo)') : cakeQuoteState.filling;
+
+  const buildCustomWaUrl = () => {
+    const liveFlavor = isFixedMini ? (currentTier.fixedFlavor || 'Vainilla') : cakeQuoteState.flavor;
+    const liveFilling = isFixedMini ? (currentTier.fixedFilling || 'Manjar (fijo)') : cakeQuoteState.filling;
+    const details = [
+      'Pastel personalizado (+15 porciones o diseño muy elaborado)',
+      `Bizcocho: ${liveFlavor}`,
+      `Relleno: ${liveFilling}`,
+      cakeQuoteState.forWhom.trim() ? `Para: ${cakeQuoteState.forWhom.trim()}` : '',
+      cakeQuoteState.cakeColor.trim() ? `Color / temática: ${cakeQuoteState.cakeColor.trim()}` : '',
+      cakeQuoteState.dedication.trim() ? `Dedicatoria: "${cakeQuoteState.dedication.trim()}"` : '',
+      cakeQuoteState.notes.trim() ? `Notas: ${cakeQuoteState.notes.trim()}` : ''
+    ].filter(Boolean).join(' · ');
+    return buildWhatsAppQuoteUrl(details, settings);
+  };
+
+  const renderSummaryInner = () => {
+    const cartCount = getCartTotals(settings).itemCount;
+    const unitPrice = currentTier ? Number(currentTier.price || 0) : 0;
+    const lineTotal = unitPrice * Math.max(1, cakeQuoteState.qty);
+    const deposit50 = lineTotal * 0.5;
+    const sizeLabel = isCustomWa ? 'Más de 15 porciones / elaborado' : (currentTier?.label || '');
+    const effFlav = isFixedMini ? (currentTier.fixedFlavor || 'Vainilla') : cakeQuoteState.flavor;
+    const effFill = isFixedMini ? (currentTier.fixedFilling || 'Manjar (fijo)') : cakeQuoteState.filling;
+
+    return `
+      <div class="quote-summary-head">
+        <span class="quote-eyebrow">Cotización en vivo</span>
+        <div class="quote-price-big" id="cqPriceBig">${isCustomWa ? 'Por WhatsApp' : formatCurrency(lineTotal)}</div>
+      </div>
+
+      <div class="quote-lines">
+        <div class="quote-line">
+          <span>Tamaño</span>
+          <strong>${escapeHtml(sizeLabel)}</strong>
+        </div>
+        <div class="quote-line">
+          <span>Bizcocho</span>
+          <strong>${escapeHtml(effFlav)}</strong>
+        </div>
+        <div class="quote-line">
+          <span>Relleno</span>
+          <strong>${escapeHtml(effFill)}</strong>
+        </div>
+        ${cakeQuoteState.forWhom.trim() ? `
+          <div class="quote-line">
+            <span>Para</span>
+            <strong>${escapeHtml(cakeQuoteState.forWhom.trim())}</strong>
+          </div>
+        ` : ''}
+        ${cakeQuoteState.cakeColor.trim() ? `
+          <div class="quote-line">
+            <span>Color / tema</span>
+            <strong>${escapeHtml(cakeQuoteState.cakeColor.trim())}</strong>
+          </div>
+        ` : ''}
+        ${cakeQuoteState.dedication.trim() ? `
+          <div class="quote-line">
+            <span>Dedicatoria</span>
+            <strong>“${escapeHtml(cakeQuoteState.dedication.trim())}”</strong>
+          </div>
+        ` : ''}
+        ${cakeQuoteState.referencePhoto ? `
+          <div class="quote-line">
+            <span>Referencia</span>
+            <strong>Foto adjunta</strong>
+          </div>
+        ` : ''}
+      </div>
+
+      ${isCustomWa ? `
+        <div class="quote-deposit-note quote-deposit-note--wa">
+          Envía tu selección por WhatsApp y te cotizamos según diseño y porciones exactas.
+        </div>
+        <a class="btn btn-whatsapp btn-lg btn-block" id="cqWaSendBtn" href="${buildCustomWaUrl()}" target="_blank" rel="noopener">
+          💬 Enviar mi cotización por WhatsApp
+        </a>
+      ` : `
+        <div class="quote-qty-row">
+          <span>Cantidad</span>
+          <div class="stepper">
+            <button type="button" id="cqQtyMinus" ${cakeQuoteState.qty <= 1 ? 'disabled' : ''} aria-label="Menos cantidad">−</button>
+            <span id="cqQtyVal">${cakeQuoteState.qty}</span>
+            <button type="button" id="cqQtyPlus" aria-label="Más cantidad">+</button>
+          </div>
+        </div>
+        <div class="quote-deposit-note">
+          Abono 50% para separar fecha: <strong>${formatCurrency(deposit50)}</strong>
+        </div>
+        <button type="button" class="btn btn-primary btn-lg btn-block" id="cqAddBtn">
+          Agregar pastel al pedido · ${formatCurrency(lineTotal)}
+        </button>
+      `}
+
+      ${cartCount > 0 ? `
+        <button type="button" class="btn btn-secondary btn-sm btn-block" id="cqGoCartBtn" style="margin-top:8px;">
+          Ir a mi pedido (${cartCount}) →
+        </button>
+      ` : ''}
+
+      <p class="quote-meta-note">
+        ⏰ Entregas: 8:00 am – 3:00 pm<br>
+        Alérgenos: 🥛 Lácteos · 🌾 Gluten · 🥚 Huevo
+      </p>
+    `;
+  };
 
   container.innerHTML = `
     <div class="container">
@@ -201,95 +344,345 @@ function renderPastelesPage(container, cat, settings, callbacks) {
         <div class="subpage-title-row">
           <div>
             <h1>${cat.emoji} Pasteles Personalizados</h1>
-            <p>Cada pastel se diseña a tu gusto: elige tamaño, bizcocho, relleno, colores y dedicatoria.</p>
+            <p>Arma tu pastel paso a paso o mira diseños anteriores como referencia.</p>
           </div>
+        </div>
+        <div class="pasteles-tabs" role="tablist" aria-label="Secciones de Pasteles">
+          <button type="button" role="tab" aria-selected="${isQuoter}" class="pasteles-tab-btn ${isQuoter ? 'is-active' : ''}" data-ptab="cotizador">
+            Cotizador
+          </button>
+          <button type="button" role="tab" aria-selected="${!isQuoter}" class="pasteles-tab-btn ${!isQuoter ? 'is-active' : ''}" data-ptab="trabajos">
+            Otros trabajos
+          </button>
         </div>
       </div>
 
-      <!-- Información clara de tamaños, precios, bizcochos y rellenos -->
-      <section class="cake-info-grid" aria-label="Información de pasteles personalizados">
-        <div class="page-card">
-          <h2 class="cake-card-title">📏 Tamaños y precios</h2>
-          <div class="cake-tier-list">
-            ${CAKE_TIERS.map((t) => `
-              <div class="cake-tier-row">
+      ${isQuoter ? `
+        <section class="cake-quoter-layout" aria-label="Cotizador de pasteles personalizados">
+          <div class="quoter-steps-col">
+            <!-- Paso 1: Tamaño y precio -->
+            <div class="page-card quoter-step-block">
+              <div class="quoter-step-head">
+                <span class="quoter-step-num">1</span>
                 <div>
-                  <strong>${escapeHtml(t.label)}</strong>
-                  <small>${escapeHtml(t.note)}</small>
+                  <h2>Elige el tamaño</h2>
+                  <p>Mira el precio al instante según las porciones</p>
                 </div>
-                <span class="cake-tier-price">${formatCurrency(t.price)}</span>
               </div>
+              <div class="quoter-tier-grid" role="radiogroup" aria-label="Tamaño del pastel">
+                ${CAKE_TIERS.map((t) => {
+                  const selected = cakeQuoteState.tierId === t.id;
+                  return `
+                    <div class="quoter-tier-card ${selected ? 'is-selected' : ''}" data-tier-id="${t.id}" role="radio" aria-checked="${selected}" tabindex="0">
+                      <div class="quoter-tier-top">
+                        <strong>${escapeHtml(t.label)}</strong>
+                        <span class="quoter-tier-price">${formatCurrency(t.price)}</span>
+                      </div>
+                      <small>${escapeHtml(t.note)}</small>
+                    </div>
+                  `;
+                }).join('')}
+                <div class="quoter-tier-card quoter-tier-card--wa ${isCustomWa ? 'is-selected' : ''}" data-tier-id="custom_wa" role="radio" aria-checked="${isCustomWa}" tabindex="0">
+                  <div class="quoter-tier-top">
+                    <strong>Más de 15 porciones o elaborado</strong>
+                    <span class="quoter-tier-price quoter-tier-price--wa">WhatsApp</span>
+                  </div>
+                  <small>Te cotizamos según diseño, altura y detalles especiales</small>
+                </div>
+              </div>
+            </div>
+
+            <!-- Paso 2: Bizcocho y relleno -->
+            <div class="page-card quoter-step-block">
+              <div class="quoter-step-head">
+                <span class="quoter-step-num">2</span>
+                <div>
+                  <h2>Bizcocho y relleno</h2>
+                  <p>${isFixedMini ? 'Receta fija para tamaño Mini (2 porciones)' : 'Combina tus sabores favoritos'}</p>
+                </div>
+              </div>
+
+              ${isFixedMini ? `
+                <div class="allergen-info-box">
+                  <strong>🎂 Receta fija Mini (2 porciones · $8.00):</strong><br>
+                  Bizcocho: <strong>${escapeHtml(currentTier.fixedFlavor || 'Vainilla')}</strong> · Relleno: <strong>${escapeHtml(currentTier.fixedFilling || 'Manjar (fijo)')}</strong> (diseño súper sencillo).
+                </div>
+              ` : `
+                <div class="cake-option-group">
+                  <span class="cake-option-label">Bizcocho</span>
+                  <div class="quoter-pill-row" role="radiogroup" aria-label="Tipo de bizcocho">
+                    ${CAKE_FLAVORS.map((f) => {
+                      const sel = cakeQuoteState.flavor === f;
+                      return `<button type="button" class="quoter-pill ${sel ? 'is-selected' : ''}" data-cq-flavor="${escapeAttr(f)}" aria-pressed="${sel}">${escapeHtml(f)}</button>`;
+                    }).join('')}
+                  </div>
+                </div>
+                <div class="cake-option-group" style="margin-bottom:0;">
+                  <span class="cake-option-label">Relleno</span>
+                  <div class="quoter-pill-row" role="radiogroup" aria-label="Relleno del pastel">
+                    ${CAKE_FILLINGS.map((f) => {
+                      const sel = cakeQuoteState.filling === f;
+                      return `<button type="button" class="quoter-pill ${sel ? 'is-selected' : ''}" data-cq-filling="${escapeAttr(f)}" aria-pressed="${sel}">${escapeHtml(f)}</button>`;
+                    }).join('')}
+                  </div>
+                </div>
+              `}
+            </div>
+
+            <!-- Paso 3: Detalles de personalización -->
+            <div class="page-card quoter-step-block">
+              <div class="quoter-step-head">
+                <span class="quoter-step-num">3</span>
+                <div>
+                  <h2>Personaliza tu diseño</h2>
+                  <p>Cuéntanos los detalles para hacerlo especial</p>
+                </div>
+              </div>
+
+              <div class="quoter-form-stack">
+                <div class="field-group">
+                  <label class="field-label" for="cqForWhom">
+                    <span>¿Para quién es este pastel? ${isCustomWa ? '(opcional)' : '*'}</span>
+                    ${isCustomWa ? '' : `<span class="field-req ${cakeQuoteState.forWhom.trim() ? 'is-done' : ''}" id="cqForWhomReq">Obligatorio</span>`}
+                  </label>
+                  <input class="input" type="text" id="cqForWhom" placeholder="Ej: Mi mamá, mi novia, cumple de Mateo..." value="${escapeAttr(cakeQuoteState.forWhom)}">
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="cqColor">Color o temática (opcional)</label>
+                  <input class="input" type="text" id="cqColor" placeholder="Ej: Celeste pastel con lazos, perlas, estilo vintage..." value="${escapeAttr(cakeQuoteState.cakeColor)}">
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="cqDedication">Dedicatoria (opcional)</label>
+                  <input class="input" type="text" id="cqDedication" maxlength="80" placeholder="Ej: ¡Feliz Cumpleaños! 💙" value="${escapeAttr(cakeQuoteState.dedication)}">
+                  <div class="quick-chips">
+                    ${QUICK_DEDICATIONS.map((q) => `<button type="button" class="mini-chip" data-cq-ded="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join('')}
+                  </div>
+                  <div class="gift-tag-preview" id="cqGiftPreview">
+                    <small>Vista previa tarjetita</small>
+                    <p>${cakeQuoteState.dedication ? escapeHtml(cakeQuoteState.dedication) : '¡Gracias por tu compra, disfrútalo! 💙'}</p>
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label">Foto de referencia (opcional)</label>
+                  <div class="quoter-upload-row">
+                    <label class="upload-drop" for="cqRefPhotoInput" style="flex:1;">
+                      ${cakeQuoteState.referencePhoto
+                        ? `<img class="upload-preview-thumb" src="${cakeQuoteState.referencePhoto}" alt="Referencia">`
+                        : '<span style="font-size:1.5rem;">📸</span>'}
+                      <div class="upload-drop-info">
+                        <strong>${cakeQuoteState.referencePhoto ? 'Foto cargada (toca para cambiar)' : 'Subir foto de referencia'}</strong>
+                        <small>JPG o PNG · Se comprime automáticamente</small>
+                      </div>
+                      <input type="file" id="cqRefPhotoInput" accept="image/*" class="sr-only">
+                    </label>
+                    ${cakeQuoteState.referencePhoto ? `<button type="button" class="btn btn-ghost btn-sm" id="cqRemovePhotoBtn" aria-label="Quitar foto">Quitar</button>` : ''}
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="cqNotes">Notas adicionales (opcional)</label>
+                  <textarea class="textarea" id="cqNotes" placeholder="Ej: Sin toppings duros, escribir frase corta arriba...">${escapeHtml(cakeQuoteState.notes)}</textarea>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Columna derecha: Cotización en vivo (sticky en desktop) -->
+          <aside class="page-card cake-quote-summary" id="cqSummaryCard" aria-live="polite">
+            ${renderSummaryInner()}
+          </aside>
+        </section>
+      ` : `
+        <section class="cake-gallery-section" aria-label="Otros trabajos realizados">
+          <div class="section-head">
+            <div>
+              <h2>Otros trabajos</h2>
+              <p>Diseños reales que hemos elaborado como referencia — cada pastel se personaliza a tu medida.</p>
+            </div>
+          </div>
+          <div class="cake-gallery-grid">
+            ${CAKE_GALLERY.map((g) => `
+              <figure class="cake-gallery-card" data-gal-img="${g.image}" data-gal-title="${escapeAttr(g.title)}" role="button" tabindex="0">
+                <div class="cake-gallery-media">
+                  <img src="${g.image}" alt="${escapeAttr(g.title)}" loading="lazy">
+                  <span class="gallery-zoom-tag">Ver foto</span>
+                </div>
+                <figcaption>
+                  <strong>${escapeHtml(g.title)}</strong>
+                  <small>${escapeHtml(g.note)}</small>
+                </figcaption>
+              </figure>
             `).join('')}
-            <div class="cake-tier-row cake-tier-row--wa">
-              <div>
-                <strong>Más de 15 porciones o diseño muy elaborado</strong>
-                <small>Cotización directa por WhatsApp</small>
-              </div>
-              <a class="btn btn-whatsapp btn-sm" href="${waQuoteUrl}" target="_blank" rel="noopener">💬 Cotizar</a>
-            </div>
           </div>
-        </div>
-
-        <div class="page-card">
-          <h2 class="cake-card-title">🍰 Bizcochos y rellenos</h2>
-          <div class="cake-option-group">
-            <span class="cake-option-label">Tipos de bizcocho</span>
-            <div class="chip-row">
-              ${CAKE_FLAVORS.map((f) => `<span class="info-pill">🧁 ${escapeHtml(f)}</span>`).join('')}
-            </div>
-          </div>
-          <div class="cake-option-group">
-            <span class="cake-option-label">Rellenos disponibles</span>
-            <div class="chip-row">
-              ${CAKE_FILLINGS.map((f) => `<span class="info-pill">✨ ${escapeHtml(f)}</span>`).join('')}
-            </div>
-          </div>
-          <div class="allergen-info-box" style="margin-top:12px;">
-            ⏰ Entrega de pasteles: <strong>8:00 am – 3:00 pm</strong> · Separamos tu fecha con el <strong>abono del 50%</strong>.<br>
-            <small>El tamaño Mini (2 porciones · $8.00) lleva bizcocho de vainilla y relleno de manjar fijos.</small>
-          </div>
-
-          <div class="cake-cta-stack">
-            <button class="btn btn-primary btn-lg btn-block" id="customizeCakeBtn">
-              🎂 Reservar / Personalizar mi pastel
+          <div style="text-align:center; margin-top:26px;">
+            <button type="button" class="btn btn-primary btn-lg" id="goToQuoterFromGallery">
+              Cotizar un pastel similar →
             </button>
           </div>
-        </div>
-      </section>
-
-      <!-- Galería de trabajos realizados (SOLO portafolio/referencia) -->
-      <section class="cake-gallery-section" aria-label="Trabajos realizados">
-        <div class="section-head">
-          <div>
-            <h2>📸 Trabajos realizados (referencias)</h2>
-            <p>Algunos diseños que hemos elaborado — cada pastel se cotiza y personaliza según tu idea, tamaño y relleno.</p>
-          </div>
-        </div>
-        <div class="cake-gallery-grid">
-          ${CAKE_GALLERY.map((g) => `
-            <figure class="cake-gallery-card" data-gal-img="${g.image}" data-gal-title="${escapeAttr(g.title)}" role="button" tabindex="0">
-              <div class="cake-gallery-media">
-                <img src="${g.image}" alt="${escapeAttr(g.title)}" loading="lazy">
-                <span class="gallery-zoom-tag">🔍 Ver foto</span>
-              </div>
-              <figcaption>
-                <strong>${escapeHtml(g.title)}</strong>
-                <small>${escapeHtml(g.note)}</small>
-              </figcaption>
-            </figure>
-          `).join('')}
-        </div>
-      </section>
+        </section>
+      `}
     </div>
   `;
 
+  const bindSummaryActions = () => {
+    container.querySelector('#cqQtyMinus')?.addEventListener('click', () => {
+      cakeQuoteState.qty = Math.max(1, cakeQuoteState.qty - 1);
+      updateSummaryOnly();
+    });
+    container.querySelector('#cqQtyPlus')?.addEventListener('click', () => {
+      cakeQuoteState.qty += 1;
+      updateSummaryOnly();
+    });
+    container.querySelector('#cqGoCartBtn')?.addEventListener('click', () => callbacks.navigate('cart'));
+    container.querySelector('#cqAddBtn')?.addEventListener('click', () => {
+      if (!currentTier) return;
+      if (!cakeQuoteState.forWhom.trim()) {
+        callbacks.showToast('Cuéntanos "¿Para quién es este pastel?" para poder agendar.', 'warn');
+        container.querySelector('#cqForWhom')?.focus();
+        return;
+      }
+      const liveFlavor = isFixedMini ? (currentTier.fixedFlavor || 'Vainilla') : cakeQuoteState.flavor;
+      const liveFilling = isFixedMini ? (currentTier.fixedFilling || 'Manjar (fijo)') : cakeQuoteState.filling;
+      addToCart({
+        productId: 'pastel-personalizado',
+        name: 'Pastel Personalizado',
+        image: './assets/pastel-coquette.jpg',
+        sizeLabel: currentTier.label,
+        unitPrice: Number(currentTier.price),
+        qty: Math.max(1, cakeQuoteState.qty),
+        flavor: liveFlavor,
+        filling: liveFilling,
+        cakeColor: cakeQuoteState.cakeColor.trim(),
+        forWhom: cakeQuoteState.forWhom.trim(),
+        referencePhoto: cakeQuoteState.referencePhoto,
+        extra: '',
+        dedication: cakeQuoteState.dedication.trim(),
+        notes: cakeQuoteState.notes.trim(),
+        mix: null
+      });
+      callbacks.onCartUpdated();
+      callbacks.showToast(`💙 Agregado: ${cakeQuoteState.qty} pastel personalizado (${currentTier.label})`, 'success');
+      cakeQuoteState.qty = 1;
+      updateSummaryOnly();
+    });
+  };
+
+  const updateSummaryOnly = () => {
+    const summaryEl = container.querySelector('#cqSummaryCard');
+    if (summaryEl) {
+      summaryEl.innerHTML = renderSummaryInner();
+      bindSummaryActions();
+    }
+    const reqBadge = container.querySelector('#cqForWhomReq');
+    if (reqBadge) {
+      reqBadge.classList.toggle('is-done', Boolean(cakeQuoteState.forWhom.trim()));
+    }
+    const previewP = container.querySelector('#cqGiftPreview p');
+    if (previewP) {
+      previewP.textContent = cakeQuoteState.dedication.trim() || '¡Gracias por tu compra, disfrútalo! 💙';
+    }
+  };
+
   container.querySelector('#backHomeBtn')?.addEventListener('click', () => callbacks.navigate('store'));
-  container.querySelector('#customizeCakeBtn')?.addEventListener('click', () => {
-    openProductModal('pastel-personalizado', callbacks);
+
+  container.querySelectorAll('[data-ptab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      pastelesTab = btn.dataset.ptab;
+      renderPastelesPage(container, cat, settings, callbacks);
+    });
   });
-  container.querySelectorAll('[data-gal-img]').forEach((card) => {
-    card.addEventListener('click', () => openPhotoLightbox(card.dataset.galImg, card.dataset.galTitle));
+
+  if (!isQuoter) {
+    container.querySelectorAll('[data-gal-img]').forEach((card) => {
+      card.addEventListener('click', () => openPhotoLightbox(card.dataset.galImg, card.dataset.galTitle));
+    });
+    container.querySelector('#goToQuoterFromGallery')?.addEventListener('click', () => {
+      pastelesTab = 'cotizador';
+      renderPastelesPage(container, cat, settings, callbacks);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    return;
+  }
+
+  container.querySelectorAll('[data-tier-id]').forEach((card) => {
+    card.addEventListener('click', () => {
+      cakeQuoteState.tierId = card.dataset.tierId;
+      renderPastelesPage(container, cat, settings, callbacks);
+    });
   });
+
+  container.querySelectorAll('[data-cq-flavor]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      cakeQuoteState.flavor = btn.dataset.cqFlavor;
+      container.querySelectorAll('[data-cq-flavor]').forEach((b) => {
+        const active = b.dataset.cqFlavor === cakeQuoteState.flavor;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
+      updateSummaryOnly();
+    });
+  });
+
+  container.querySelectorAll('[data-cq-filling]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      cakeQuoteState.filling = btn.dataset.cqFilling;
+      container.querySelectorAll('[data-cq-filling]').forEach((b) => {
+        const active = b.dataset.cqFilling === cakeQuoteState.filling;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
+      updateSummaryOnly();
+    });
+  });
+
+  // Actualización ligera sin re-renderizar inputs (no pierde foco ni cursor en móvil)
+  container.querySelector('#cqForWhom')?.addEventListener('input', (e) => {
+    cakeQuoteState.forWhom = e.target.value;
+    updateSummaryOnly();
+  });
+  container.querySelector('#cqColor')?.addEventListener('input', (e) => {
+    cakeQuoteState.cakeColor = e.target.value;
+    updateSummaryOnly();
+  });
+  container.querySelector('#cqDedication')?.addEventListener('input', (e) => {
+    cakeQuoteState.dedication = e.target.value;
+    updateSummaryOnly();
+  });
+  container.querySelector('#cqNotes')?.addEventListener('input', (e) => {
+    cakeQuoteState.notes = e.target.value;
+    updateSummaryOnly();
+  });
+
+  container.querySelectorAll('[data-cq-ded]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      cakeQuoteState.dedication = chip.dataset.cqDed;
+      const inp = container.querySelector('#cqDedication');
+      if (inp) inp.value = cakeQuoteState.dedication;
+      updateSummaryOnly();
+    });
+  });
+
+  container.querySelector('#cqRefPhotoInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      cakeQuoteState.referencePhoto = await compressImageFile(file, 640, 0.72);
+      callbacks.showToast('📸 Foto de referencia lista', 'success');
+      renderPastelesPage(container, cat, settings, callbacks);
+    } catch {
+      callbacks.showToast('No pudimos leer esa imagen. Prueba JPG o PNG.', 'warn');
+    }
+  });
+
+  container.querySelector('#cqRemovePhotoBtn')?.addEventListener('click', () => {
+    cakeQuoteState.referencePhoto = '';
+    renderPastelesPage(container, cat, settings, callbacks);
+  });
+
+  bindSummaryActions();
 }
 
 // ---------- Subpágina: POSTRES en 2 pasos (Hub -> Cuchareables ó Postres por porción) ----------
