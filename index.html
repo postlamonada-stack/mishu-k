@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Mishu-K">
-  <meta name="description" content="Mishu-K · Coffee & Desserts — Tienda 100% online en El Coca, Ecuador. Pasteles personalizados, cuchareables, Tarta Vasca, paquetes de temporada y mesas de eventos.">
-  <title>Mishu-K · Coffee & Desserts | El Coca</title>
+  <meta name="description" content="Mishu-K · Coffee & Desserts — Pasteles personalizados, cuchareables, Tarta Vasca, postres de temporada y mesas de eventos bajo pedido.">
+  <title>Mishu-K · Coffee & Desserts</title>
 
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" href="./assets/icon-192.png">
@@ -21,41 +21,71 @@
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
-  <!-- Loader animado: Gatito corriendo con un pastelito -->
+  <!-- Loader animado: Gatito oficial Mishu-K corriendo de pie en dos patitas sosteniendo un pastel -->
   <div class="mishuk-loader" id="mishukLoader" aria-hidden="true">
     <div class="loader-stage">
       <div class="loader-cat-run">
-        <svg viewBox="0 0 120 90" width="112" height="84" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Gatito Mishu-K corriendo con pastel">
-          <!-- Cola -->
-          <path d="M24 54 C10 46 10 28 22 28" stroke="#3E82AA" stroke-width="7" stroke-linecap="round"/>
-          <path d="M24 54 C10 46 10 28 22 28" stroke="#DFF3FB" stroke-width="3.5" stroke-linecap="round"/>
-          <!-- Cuerpo -->
-          <ellipse cx="52" cy="56" rx="26" ry="17" fill="#FFFFFF" stroke="#3E82AA" stroke-width="3"/>
-          <!-- Patitas -->
-          <path d="M35 68 L28 79" stroke="#3E82AA" stroke-width="6" stroke-linecap="round"/>
-          <path d="M46 71 L43 81" stroke="#3E82AA" stroke-width="6" stroke-linecap="round"/>
-          <path d="M64 70 L70 81" stroke="#3E82AA" stroke-width="6" stroke-linecap="round"/>
-          <path d="M72 64 L82 74" stroke="#3E82AA" stroke-width="6" stroke-linecap="round"/>
-          <!-- Cabeza -->
-          <circle cx="76" cy="40" r="17" fill="#FFFFFF" stroke="#3E82AA" stroke-width="3"/>
+        <svg viewBox="0 0 130 120" width="124" height="114" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Gatito Mishu-K corriendo de pie con un pastel">
+          <!-- Colita blanca con rayas azules (como el logo oficial) -->
+          <path d="M40 76 C22 76 16 56 26 44 C30 39 36 41 34 48 C30 58 32 68 42 70" fill="#FFFFFF" stroke="#3E82AA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M23.5 64 L31 61" stroke="#3E82AA" stroke-width="3" stroke-linecap="round"/>
+          <path d="M21 55 L29.5 54" stroke="#3E82AA" stroke-width="3" stroke-linecap="round"/>
+          <path d="M24 46.5 L31.5 48.5" stroke="#3E82AA" stroke-width="2.6" stroke-linecap="round"/>
+
+          <!-- Patitas corriendo (de pie, animadas) -->
+          <g class="cat-leg cat-leg--back">
+            <path d="M51 86 L43 103" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"/>
+            <path d="M51 86 L43 103" stroke="#3E82AA" stroke-width="3.2" stroke-linecap="round"/>
+            <ellipse cx="42" cy="105" rx="6.5" ry="4" fill="#FFFFFF" stroke="#3E82AA" stroke-width="2.6"/>
+          </g>
+          <g class="cat-leg cat-leg--front">
+            <path d="M67 86 L77 101" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"/>
+            <path d="M67 86 L77 101" stroke="#3E82AA" stroke-width="3.2" stroke-linecap="round"/>
+            <ellipse cx="78" cy="103" rx="6.5" ry="4" fill="#FFFFFF" stroke="#3E82AA" stroke-width="2.6"/>
+          </g>
+
+          <!-- Cuerpo erguido (corriendo en dos patas) -->
+          <ellipse cx="59" cy="73" rx="19" ry="20" fill="#FFFFFF" stroke="#3E82AA" stroke-width="3.2"/>
+
+          <!-- Brazo izquierdo doblado al correr -->
+          <path d="M43 66 Q36 74 44 79" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+          <path d="M43 66 Q36 74 44 79" stroke="#3E82AA" stroke-width="3" stroke-linecap="round"/>
+
+          <!-- Cabeza fiel al logo oficial Mishu-K -->
+          <ellipse cx="60" cy="40" rx="23" ry="19.5" fill="#FFFFFF" stroke="#3E82AA" stroke-width="3.2"/>
           <!-- Orejas -->
-          <path d="M63 30 L60 15 L73 25 Z" fill="#FFFFFF" stroke="#3E82AA" stroke-width="2.5" stroke-linejoin="round"/>
-          <path d="M79 25 L92 16 L89 31 Z" fill="#3E82AA" stroke="#3E82AA" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M64.5 27 L63 19.5 L70 25 Z" fill="#F9B8C8"/>
-          <!-- Mancha azul -->
-          <path d="M72 24 C78 23 84 26 86 32 C82 32 76 30 72 24 Z" fill="#3E82AA"/>
-          <!-- Ojos y sonrisa -->
-          <circle cx="72" cy="39" r="2.6" fill="#163042"/>
-          <circle cx="83" cy="39" r="2.6" fill="#163042"/>
-          <circle cx="72.8" cy="38.2" r="0.9" fill="#FFFFFF"/>
-          <circle cx="83.8" cy="38.2" r="0.9" fill="#FFFFFF"/>
-          <path d="M75 44 Q77.5 47 80 44" stroke="#163042" stroke-width="2" stroke-linecap="round"/>
-          <circle cx="66" cy="43" r="2.6" fill="#F9B8C8" opacity="0.8"/>
-          <circle cx="88" cy="43" r="2.6" fill="#F9B8C8" opacity="0.8"/>
-          <!-- Pastelito en el lomo/bandeja -->
-          <rect x="42" y="34" width="18" height="10" rx="3" fill="#FFF8EE" stroke="#3E82AA" stroke-width="2"/>
-          <path d="M42 36 Q46 31 51 35 Q55 31 60 36" stroke="#CBEAF6" stroke-width="4" stroke-linecap="round"/>
-          <circle cx="51" cy="29" r="3" fill="#D94E67"/>
+          <path d="M42 29 L40 13 L53 23 Z" fill="#FFFFFF" stroke="#3E82AA" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M44 26 L43 18.5 L49.5 23 Z" fill="#F9C5D4"/>
+          <path d="M67 23 L80 13 L78 29 Z" fill="#FFFFFF" stroke="#3E82AA" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M69 24 L76.5 18 L75 26 Z" fill="#3E82AA"/>
+          <!-- Mancha azul en la frente (como el logo) -->
+          <path d="M55 21.5 C63 20.5 72 24 73.5 31 C68 32 61 29.5 55 21.5 Z" fill="#3E82AA"/>
+          <!-- Ojos azules expresivos -->
+          <ellipse cx="52" cy="41" rx="4.2" ry="4.6" fill="#3E82AA"/>
+          <circle cx="53.3" cy="39.4" r="1.4" fill="#FFFFFF"/>
+          <ellipse cx="69" cy="41" rx="4.2" ry="4.6" fill="#3E82AA"/>
+          <circle cx="70.3" cy="39.4" r="1.4" fill="#FFFFFF"/>
+          <!-- Naricita, boquita y cachetes -->
+          <circle cx="60.5" cy="44.5" r="1.9" fill="#3E82AA"/>
+          <path d="M55.5 47.5 Q58 50.5 60.5 47.5 Q63 50.5 65.5 47.5" stroke="#3E82AA" stroke-width="2.1" stroke-linecap="round" fill="none"/>
+          <ellipse cx="45" cy="45.5" rx="3.4" ry="2" fill="#CBEAF6"/>
+          <ellipse cx="76" cy="45.5" rx="3.4" ry="2" fill="#CBEAF6"/>
+
+          <!-- Brazo derecho extendido sosteniendo el pastelito en la pata -->
+          <path d="M74 68 L94 61" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+          <path d="M74 68 L94 61" stroke="#3E82AA" stroke-width="3" stroke-linecap="round"/>
+          <!-- Bandejita -->
+          <ellipse cx="101" cy="59" rx="14" ry="3.5" fill="#DFF3FB" stroke="#3E82AA" stroke-width="2.2"/>
+          <!-- Pastelito sostenido en la patita -->
+          <rect x="90" y="45" width="22" height="13" rx="3" fill="#FFF8EE" stroke="#3E82AA" stroke-width="2.2"/>
+          <path d="M89.5 48 Q95 42 101 47 Q107 42 112.5 48" stroke="#A5D8EE" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+          <path d="M90 52.5 L112 52.5" stroke="#F4A8BD" stroke-width="2" stroke-dasharray="3 2"/>
+          <circle cx="101" cy="39.5" r="3.4" fill="#D94E67"/>
+          <path d="M101 36.2 Q103 32 106 32.5" stroke="#1FA368" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+
+          <!-- Estrellitas celestes (como en el logo) -->
+          <path d="M91 27 L92.6 31 L96.6 32 L92.6 33.4 L91 37.2 L89.4 33.4 L85.4 32 L89.4 31 Z" fill="#5BB6E5"/>
+          <path d="M113 30 L114 32.6 L116.6 33.4 L114 34.4 L113 37 L112 34.4 L109.4 33.4 L112 32.6 Z" fill="#7AC8EF"/>
         </svg>
       </div>
       <div class="loader-track"></div>
@@ -63,17 +93,12 @@
     </div>
   </div>
 
-  <!-- Barra superior de anuncio -->
-  <div class="announcement-bar">
-    <span>💙 <strong>100% Tienda Online en El Coca</strong> · Bajo pedido (pasteles): 8:00 am – 3:00 pm · Cuchareables: 1:00 pm – 4:30 pm</span>
-  </div>
-
-  <!-- Header principal -->
+  <!-- Header limpio -->
   <header class="site-header">
     <div class="container header-inner">
       <button class="brand-link" id="headerBrandBtn" aria-label="Inicio Mishu-K">
         <span class="brand-logo-wrap">
-          <img src="./assets/logo-mishuk.png" alt="Logo Mishu-K">
+          <img src="./assets/icon-192.png" alt="Logo Mishu-K">
         </span>
         <span class="brand-text">
           <strong>Mishu-K</strong>
@@ -82,19 +107,22 @@
       </button>
 
       <nav class="desktop-nav" aria-label="Navegación principal">
-        <button class="nav-tab is-active" data-nav="store">🧁 Menú</button>
+        <button class="nav-tab is-active" data-nav="store">🧁 Inicio</button>
         <button class="nav-tab" data-nav="lookup">🎂 Mis Pedidos</button>
         <button class="nav-tab" data-nav="admin">
-          📋 Agenda Mishu-K
+          📋 Agenda
           <span class="badge-count hidden" id="headerAdminBadge">0</span>
         </button>
       </nav>
 
       <div class="header-actions">
-        <button class="install-pill" id="installAppBtn" title="Instalar app en tu celular">
-          📲 <span class="label-full">Instalar App</span>
+        <button class="icon-action-btn" id="headerLoyaltyBtn" title="Mi Tarjeta de Fidelidad" aria-label="Tarjeta de Fidelidad">
+          🎟️
         </button>
-        <button class="cart-btn" id="headerCartBtn" aria-label="Abrir carrito">
+        <button class="install-pill" id="installAppBtn" title="Instalar app en tu celular">
+          📲 <span class="label-full">Instalar</span>
+        </button>
+        <button class="cart-btn" id="headerCartBtn" aria-label="Ver mi pedido">
           🛍️ <span class="cart-badge" id="headerCartBadge">0</span>
         </button>
       </div>
@@ -104,48 +132,25 @@
   <!-- Contenido principal -->
   <main class="app-main" id="appMain"></main>
 
-  <!-- Footer completo -->
-  <footer class="site-footer">
+  <!-- Footer compacto -->
+  <footer class="site-footer site-footer--compact">
     <div class="container">
-      <div class="footer-grid">
-        <div>
-          <div class="footer-brand">
-            <span class="brand-logo-wrap brand-logo-wrap--lg">
-              <img src="./assets/logo-mishuk.png" alt="Mishu-K">
-            </span>
-            <div>
-              <strong>Mishu-K</strong>
-              <div style="font-size:0.82rem; font-weight:700; color:var(--brand-600);">Coffee & Desserts</div>
-            </div>
+      <div class="footer-compact-row">
+        <div class="footer-compact-brand">
+          <span class="brand-logo-wrap">
+            <img src="./assets/icon-192.png" alt="Mishu-K">
+          </span>
+          <div>
+            <strong>Mishu-K</strong>
+            <small>Coffee & Desserts · Pasteles 8:00 am – 3:00 pm · Postres 1:00 pm – 4:30 pm</small>
           </div>
-          <p style="margin:0; font-size:0.9rem; color:#2B4C63; max-width:340px;">
-            “Robamos miradas y conquistamos paladares”. Repostería artesanal hecha bajo pedido en El Coca, Ecuador.
-          </p>
         </div>
 
-        <div class="footer-col">
-          <h4>Horarios y entregas</h4>
-          <ul class="footer-links">
-            <li>🛵 100% Tienda Online (domicilio)</li>
-            <li>📍 El Coca, Ecuador</li>
-            <li>🎂 Bajo pedido / pasteles: 8:00 am – 3:00 pm</li>
-            <li>🥄 Cuchareables y postres: 1:00 pm – 4:30 pm</li>
-          </ul>
+        <div class="footer-compact-links">
+          <a href="https://instagram.com/mishuk_ec" target="_blank" rel="noopener">📸 @mishuk_ec</a>
+          <a href="https://wa.me/593981147393" target="_blank" rel="noopener">📲 +593 98 114 7393</a>
+          <button type="button" id="footerInstallBtn">📲 Instalar app</button>
         </div>
-
-        <div class="footer-col">
-          <h4>Conecta con Mishu-K</h4>
-          <ul class="footer-links">
-            <li><a href="https://wa.me/593981147393" target="_blank" rel="noopener">📲 WhatsApp: +593 98 114 7393</a></li>
-            <li><a href="https://instagram.com/mishuk_ec" target="_blank" rel="noopener">📸 Instagram: @mishuk_ec</a></li>
-            <li><button type="button" id="footerInstallBtn" style="border:0;background:none;padding:0;color:var(--brand-700);font-weight:700;cursor:pointer;font-size:0.9rem;">📲 Instalar app en mi celular</button></li>
-          </ul>
-        </div>
-      </div>
-
-      <div class="footer-bottom">
-        <span>© 2026 Mishu-K · Coffee & Desserts. ¡Gracias por tu compra, disfrútalo! 💙</span>
-        <span>App web v2 · Sin cuentas obligatorias</span>
       </div>
     </div>
   </footer>
@@ -160,9 +165,9 @@
   <nav class="mobile-bottom-nav" aria-label="Navegación móvil">
     <button class="mb-btn is-active" data-nav="store">
       <span class="icon">🧁</span>
-      <span>Menú</span>
+      <span>Inicio</span>
     </button>
-    <button class="mb-btn" id="mbCartBtn">
+    <button class="mb-btn" id="mbCartBtn" data-nav="cart">
       <span class="icon">🛍️</span>
       <span>Pedido</span>
       <span class="mb-badge hidden" id="mbCartBadge">0</span>
@@ -178,14 +183,13 @@
     </button>
   </nav>
 
-  <!-- Contenedores de modales, drawer y notificaciones toast -->
+  <!-- Contenedores de modales y notificaciones toast -->
   <div id="modalRoot"></div>
   <div id="drawerRoot"></div>
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <script type="module" src="./js/app.js"></script>
   <script>
-    // Salvaguarda: nunca dejar el loader del gatito bloqueando si falla la caché
     setTimeout(function () {
       var l = document.getElementById('mishukLoader');
       if (l) { l.classList.add('is-done'); setTimeout(function () { l.remove(); }, 400); }

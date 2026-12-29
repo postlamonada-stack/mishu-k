@@ -52,28 +52,35 @@ let checkoutState = {
   lastOrder: null
 };
 
-// ---------- Slide-Over Cart Drawer ----------
+// ---------- Vista completa de Carrito / Pedido (cómoda en móvil con ← Volver) ----------
 export function openCartDrawer(callbacks) {
-  const root = document.getElementById('drawerRoot');
+  callbacks.navigate('cart');
+}
+
+export function renderCartView(container, callbacks) {
   const settings = getSettings();
+  const cart = getCart();
+  const totals = getCartTotals(settings);
 
-  const render = () => {
-    const cart = getCart();
-    const totals = getCartTotals(settings);
-
-    root.innerHTML = `
-      <div class="drawer-backdrop" id="cartBackdrop">
-        <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="Tu pedido Mishu-K">
-          <div class="modal-header">
-            <h3>🛍️ Tu pedido (${totals.itemCount})</h3>
-            <button class="modal-close" id="closeCartBtn" aria-label="Cerrar carrito">×</button>
+  container.innerHTML = `
+    <div class="container">
+      <div class="subpage-header">
+        <button class="btn btn-ghost btn-sm" id="cartBackBtn">← Volver al inicio</button>
+        <div class="subpage-title-row">
+          <div>
+            <h1>🛍️ Tu Pedido (${totals.itemCount})</h1>
+            <p>Revisa cantidades y detalles antes de elegir fecha y hora de entrega.</p>
           </div>
+        </div>
+      </div>
 
-          <div class="cart-items">
-            ${cart.length ? cart.map((item, idx) => {
+      ${cart.length ? `
+        <div class="cart-page-layout">
+          <div class="cart-page-list">
+            ${cart.map((item, idx) => {
               const mixStr = formatMixSummary(item.mix);
               return `
-                <div class="cart-item">
+                <article class="cart-item cart-item--page">
                   <img src="${item.image}" alt="${escapeAttr(item.name)}">
                   <div class="cart-item-info">
                     <h4>${escapeHtml(item.name)}</h4>
@@ -91,99 +98,89 @@ export function openCartDrawer(callbacks) {
                         <span>${item.qty}</span>
                         <button type="button" data-cplus="${idx}" aria-label="Sumar">+</button>
                       </div>
-                      <div style="display:flex; align-items:center; gap:8px;">
+                      <div style="display:flex; align-items:center; gap:10px;">
                         <strong>${formatCurrency(item.unitPrice * item.qty)}</strong>
-                        <button type="button" data-cremove="${idx}" style="border:0;background:none;color:var(--berry);cursor:pointer;font-size:1rem;" aria-label="Eliminar">🗑️</button>
+                        <button type="button" data-cremove="${idx}" style="border:0;background:none;color:var(--berry);cursor:pointer;font-size:1.05rem;" aria-label="Eliminar">🗑️</button>
                       </div>
                     </div>
                   </div>
-                </div>
+                </article>
               `;
-            }).join('') : `
-              <div class="empty-state" style="margin-top: 24px;">
-                <div class="emoji">🧁</div>
-                <h4>Tu carrito está vacío</h4>
-                <p>Elige un pastel personalizado, cuchareable o postre para agendar tu entrega.</p>
-                <button class="btn btn-primary btn-sm" id="exploreFromCart">Explorar el menú</button>
-              </div>
-            `}
+            }).join('')}
           </div>
 
-          ${cart.length ? `
-            <div class="drawer-footer">
-              <div class="summary-row">
-                <span>Subtotal</span>
-                <strong>${formatCurrency(totals.subtotal)}</strong>
-              </div>
-              <div class="summary-row">
-                <span>Envío a domicilio (El Coca)</span>
-                <strong>${formatCurrency(totals.deliveryFee)}</strong>
-              </div>
-              <div class="summary-row total">
-                <span>Total estimado</span>
-                <span>${formatCurrency(totals.total)}</span>
-              </div>
-              ${totals.requiresDeposit ? `
-                <div class="summary-row" style="font-size:0.82rem; color:var(--brand-700);">
-                  <span>Abono 50% para separar</span>
-                  <strong>${formatCurrency(totals.depositRequired)}</strong>
-                </div>
-              ` : ''}
-              <button class="btn btn-primary btn-block btn-lg" id="proceedCheckoutBtn">
-                Agendar fecha y confirmar →
-              </button>
-              <p style="margin:8px 0 0; text-align:center; font-size:0.76rem; color:var(--muted);">
-                ✨ 100% online · Sin crear cuenta ni contraseñas
-              </p>
+          <aside class="page-card cart-summary-panel">
+            <h3 style="margin:0 0 12px; font-family:var(--font-display);">Resumen de tu pedido</h3>
+            <div class="summary-row">
+              <span>Subtotal</span>
+              <strong>${formatCurrency(totals.subtotal)}</strong>
             </div>
-          ` : ''}
-        </aside>
-      </div>
-    `;
+            <div class="summary-row">
+              <span>Envío a domicilio</span>
+              <strong>${formatCurrency(totals.deliveryFee)}</strong>
+            </div>
+            <div class="summary-row total">
+              <span>Total estimado</span>
+              <span>${formatCurrency(totals.total)}</span>
+            </div>
+            ${totals.requiresDeposit ? `
+              <div class="summary-row" style="font-size:0.84rem; color:var(--brand-700);">
+                <span>Abono 50% para separar</span>
+                <strong>${formatCurrency(totals.depositRequired)}</strong>
+              </div>
+            ` : ''}
+            <button class="btn btn-primary btn-block btn-lg" id="proceedCheckoutBtn" style="margin-top:8px;">
+              Agendar fecha y confirmar →
+            </button>
+            <button class="btn btn-ghost btn-block btn-sm" id="addMoreFromCart" style="margin-top:8px;">
+              + Agregar otro postre o pastel
+            </button>
+          </aside>
+        </div>
+      ` : `
+        <div class="empty-state" style="max-width:520px; margin:16px auto;">
+          <div class="emoji">🧁</div>
+          <h4>Tu carrito está vacío</h4>
+          <p>Explora nuestros pasteles personalizados, cuchareables o postres para agendar tu entrega.</p>
+          <button class="btn btn-primary" id="exploreFromCart">Ver el menú</button>
+        </div>
+      `}
+    </div>
+  `;
 
-    const close = () => { root.innerHTML = ''; };
-    root.querySelector('#closeCartBtn')?.addEventListener('click', close);
-    root.querySelector('#cartBackdrop')?.addEventListener('click', (e) => {
-      if (e.target.id === 'cartBackdrop') close();
-    });
-    root.querySelector('#exploreFromCart')?.addEventListener('click', () => {
-      close();
-      callbacks.navigate('store');
-    });
+  container.querySelector('#cartBackBtn')?.addEventListener('click', () => callbacks.navigate('store'));
+  container.querySelector('#exploreFromCart')?.addEventListener('click', () => callbacks.navigate('store'));
+  container.querySelector('#addMoreFromCart')?.addEventListener('click', () => callbacks.navigate('store'));
 
-    root.querySelectorAll('[data-cminus]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        updateCartQty(Number(btn.dataset.cminus), -1);
-        callbacks.onCartUpdated();
-        render();
-      });
+  container.querySelectorAll('[data-cminus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      updateCartQty(Number(btn.dataset.cminus), -1);
+      callbacks.onCartUpdated();
+      renderCartView(container, callbacks);
     });
-    root.querySelectorAll('[data-cplus]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const before = getCart()[Number(btn.dataset.cplus)]?.qty || 0;
-        updateCartQty(Number(btn.dataset.cplus), 1);
-        const after = getCart()[Number(btn.dataset.cplus)]?.qty || 0;
-        if (before === after) callbacks.showToast('Alcanzaste el máximo disponible en stock hoy.', 'warn');
-        callbacks.onCartUpdated();
-        render();
-      });
+  });
+  container.querySelectorAll('[data-cplus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const before = getCart()[Number(btn.dataset.cplus)]?.qty || 0;
+      updateCartQty(Number(btn.dataset.cplus), 1);
+      const after = getCart()[Number(btn.dataset.cplus)]?.qty || 0;
+      if (before === after) callbacks.showToast('Alcanzaste el máximo disponible en stock hoy.', 'warn');
+      callbacks.onCartUpdated();
+      renderCartView(container, callbacks);
     });
-    root.querySelectorAll('[data-cremove]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        removeCartItem(Number(btn.dataset.cremove));
-        callbacks.onCartUpdated();
-        render();
-      });
+  });
+  container.querySelectorAll('[data-cremove]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      removeCartItem(Number(btn.dataset.cremove));
+      callbacks.onCartUpdated();
+      renderCartView(container, callbacks);
     });
+  });
 
-    root.querySelector('#proceedCheckoutBtn')?.addEventListener('click', () => {
-      close();
-      checkoutState.lastOrder = null;
-      callbacks.navigate('checkout');
-    });
-  };
-
-  render();
+  container.querySelector('#proceedCheckoutBtn')?.addEventListener('click', () => {
+    checkoutState.lastOrder = null;
+    callbacks.navigate('checkout');
+  });
 }
 
 // ---------- Vista Agendar Pedido v2 ----------
@@ -245,7 +242,7 @@ export function renderCheckout(container, callbacks) {
   container.innerHTML = `
     <div class="container">
       <div style="margin-bottom:14px;">
-        <button class="btn btn-ghost btn-sm" id="backToMenuBtn">← Seguir agregando al menú</button>
+        <button class="btn btn-ghost btn-sm" id="backToMenuBtn">← Volver a mi pedido</button>
       </div>
 
       <div class="checkout-layout">
@@ -460,7 +457,7 @@ export function renderCheckout(container, callbacks) {
   `;
 
   // Event listeners
-  container.querySelector('#backToMenuBtn')?.addEventListener('click', () => callbacks.navigate('store'));
+  container.querySelector('#backToMenuBtn')?.addEventListener('click', () => callbacks.navigate('cart'));
 
   container.querySelector('#calPrev')?.addEventListener('click', () => {
     checkoutState.calMonth -= 1;
@@ -673,7 +670,7 @@ function renderConfirmation(container, order, settings, callbacks) {
             📲 Enviar pedido por WhatsApp a Mishu-K
           </a>
           <button class="btn btn-secondary btn-block" id="downloadIcsBtn">
-            📅 Guardar recordatorio en mi calendario (.ics)
+            📅 Guardar alarma en mi calendario
           </button>
           <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
             <button class="btn btn-ghost" style="flex:1;" id="goLookupAfterBtn">Ver en Mis Pedidos</button>
@@ -686,7 +683,7 @@ function renderConfirmation(container, order, settings, callbacks) {
 
   container.querySelector('#downloadIcsBtn')?.addEventListener('click', () => {
     downloadOrderICS(order);
-    callbacks.showToast('📅 Recordatorio descargado para tu calendario', 'success');
+    callbacks.showToast('📅 Alarma descargada para tu calendario', 'success');
   });
   container.querySelector('#goLookupAfterBtn')?.addEventListener('click', () => {
     const ced = order.customer.cedula;

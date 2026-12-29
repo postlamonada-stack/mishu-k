@@ -1,7 +1,7 @@
 {
   "name": "Mishu-K · Coffee & Desserts",
   "short_name": "Mishu-K",
-  "description": "Tienda 100% online de repostería artesanal en El Coca, Ecuador. Agenda pasteles personalizados, cuchareables, postres y mesas de eventos.",
+  "description": "Mishu-K · Pasteles personalizados, cuchareables, Tarta Vasca, postres de temporada y mesas de eventos bajo pedido.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

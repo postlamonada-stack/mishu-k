@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mishuk-pwa-v2.1';
+const CACHE_NAME = 'mishuk-pwa-v3';
 const APP_SHELL = [
   './',
   './index.html',

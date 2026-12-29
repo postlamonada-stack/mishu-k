@@ -1,14 +1,88 @@
-// Datos oficiales v2 y catálogo real de Mishu-K · Coffee & Desserts (El Coca, Ecuador)
+// Datos oficiales v3 y catálogo real de Mishu-K · Coffee & Desserts
+
+export const HERO_BANNER = {
+  title: '¿Ya tienes pastel para ese cumpleaños?',
+  subtitle: 'Personaliza tu pastel ideal o descubre nuestros postres frescos bajo pedido.',
+  image: './assets/hero-banner.png'
+};
 
 export const CATEGORIES = [
-  { id: 'all', name: 'Todo el menú', shortName: 'Todo', image: './assets/hero-banner.png', emoji: '✨' },
-  { id: 'pasteles', name: 'Pasteles Personalizados', shortName: 'Pasteles', image: './assets/pastel-coquette.jpg', emoji: '🎂' },
-  { id: 'cuchareables', name: 'Cuchareables', shortName: 'Cuchareables', image: './assets/cuchareable-fresas.jpg', emoji: '🥄' },
-  { id: 'postres', name: 'Postres & Tarta Vasca', shortName: 'Postres', image: './assets/cheesecake-frutos-rojos.jpg', emoji: '🍓' },
-  { id: 'temporada', name: 'Fechas Especiales', shortName: 'Temporada', image: './assets/bombas-chocolate.jpg', emoji: '🎁' },
-  { id: 'fit', name: 'Saludables / Fit', shortName: 'Fit', image: './assets/tartaleta-fresa.jpg', emoji: '💪' },
-  { id: 'eventos', name: 'Mesas de Eventos', shortName: 'Eventos', image: './assets/mesas-eventos.png', emoji: '🎉' }
+  {
+    id: 'pasteles',
+    name: 'Pasteles Personalizados',
+    shortName: 'Pasteles',
+    image: './assets/pastel-coquette.jpg',
+    emoji: '🎂',
+    desc: 'Tamaños, sabores y diseños hechos a tu gusto'
+  },
+  {
+    id: 'postres',
+    name: 'Postres & Cuchareables',
+    shortName: 'Postres',
+    image: './assets/cuchareable-fresas.jpg',
+    emoji: '🍓',
+    desc: 'Cuchareables con stock en vivo, Tarta Vasca y más'
+  },
+  {
+    id: 'temporada',
+    name: 'Postres de Temporada',
+    shortName: 'Temporada',
+    image: './assets/bombas-chocolate.jpg',
+    emoji: '🎁',
+    desc: 'Paquetes cerrados para fechas especiales'
+  },
+  {
+    id: 'fit',
+    name: 'Opciones Fit',
+    shortName: 'Fit',
+    image: './assets/tartaleta-fresa.jpg',
+    emoji: '💪',
+    desc: 'Próximamente postres saludables con proteína'
+  },
+  {
+    id: 'eventos',
+    name: 'Mesas de Eventos',
+    shortName: 'Eventos',
+    image: './assets/mesas-eventos.png',
+    emoji: '🎉',
+    desc: 'Bocaditos dulces y salados para tus celebraciones'
+  }
 ];
+
+// Galería de portafolio (trabajos realizados — referencias, NO productos fijos)
+export const CAKE_GALLERY = [
+  {
+    id: 'gal-coquette',
+    image: './assets/pastel-coquette.jpg',
+    title: 'Estilo Coquette con lazos y corazones',
+    note: 'Tonos suaves, lazos de satín y bordes clásicos'
+  },
+  {
+    id: 'gal-cerezas',
+    image: './assets/pastel-cerezas.jpg',
+    title: 'Estilo Vintage con bordes y cerezas',
+    note: 'Decorado a manga con cerezas pintadas y lazos finos'
+  },
+  {
+    id: 'gal-cumple',
+    image: './assets/pastel-cumple.jpg',
+    title: 'Temático de cumpleaños con toppers y perlas',
+    note: 'Personalizado con fotos, grageas y dedicatoria'
+  }
+];
+
+// Perfiles semilla (incluye cédula real de prueba de Michelle)
+export const SEED_CUSTOMERS = {
+  '1719154328': {
+    cedula: '1719154328',
+    name: 'Michelle',
+    whatsapp: '0981147393',
+    email: '',
+    address: '',
+    sector: '',
+    reference: ''
+  }
+};
 
 // Reglas oficiales de Pasteles Personalizados
 export const CAKE_TIERS = [
@@ -82,16 +156,16 @@ export const PAYMENT_STATUSES = [
 ];
 
 export const PRODUCTS = [
-  // ---------- PASTELES PERSONALIZADOS ----------
+  // ---------- PASTEL PERSONALIZADO UNIFICADO ----------
   {
-    id: 'pastel-coquette',
+    id: 'pastel-personalizado',
     category: 'pasteles',
-    name: 'Pastel Coquette Personalizado',
-    subtitle: 'Lazos, corazones y dedicatoria hecha a mano',
-    description: 'Nuestro diseño más pedido en El Coca. Decoración delicada estilo vintage con lazos de satín, corazones y tu mensaje personalizado. Disponible en tonos celeste, rosa, blanco o a tu gusto. Para más de 15 porciones o diseños muy elaborados, escríbenos por WhatsApp.',
+    name: 'Pastel Personalizado',
+    subtitle: 'Elige tamaño, bizcocho, relleno, colores y sube tu foto de referencia',
+    description: 'Cada pastel se diseña especialmente para tu celebración. Escoge entre Mini (2 porciones), 8 a 10 porciones o Mediano (12 a 15 porciones). Para más de 15 porciones o diseños muy elaborados, escríbenos por WhatsApp.',
     price: 8.00,
     priceLabel: 'Desde $8.00',
-    badge: 'Más pedido',
+    badge: 'Personalizable',
     popular: true,
     customizable: true,
     isBox: false,
@@ -107,59 +181,12 @@ export const PRODUCTS = [
     allowDedication: true,
     leadNote: 'Horario de entrega pasteles: 8:00 am – 3:00 pm · Abono 50% para separar fecha'
   },
-  {
-    id: 'pastel-cerezas',
-    category: 'pasteles',
-    name: 'Pastel Vintage Cerezas',
-    subtitle: 'Estilo retro con bordes en crema y cerezas',
-    description: 'Clásico pastel vintage decorado a manga con bordes en contraste, lazos finos y cerezas dibujadas. Perfecto para cumpleaños elegantes y celebraciones íntimas. En tamaños de 8–10 o 12–15 porciones eliges bizcocho (Vainilla o Chocolate) y relleno.',
-    price: 8.00,
-    priceLabel: 'Desde $8.00',
-    badge: 'Personalizable',
-    popular: false,
-    customizable: true,
-    isBox: false,
-    isEvent: false,
-    requiresForWhom: true,
-    allowReferencePhoto: true,
-    requiresDeposit: true,
-    image: './assets/pastel-cerezas.jpg',
-    sizes: CAKE_TIERS,
-    flavors: CAKE_FLAVORS,
-    fillings: CAKE_FILLINGS,
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
-    leadNote: 'Puedes elegir el color de los bordes · Abono 50% para agendar'
-  },
-  {
-    id: 'pastel-cumple',
-    category: 'pasteles',
-    name: 'Pastel Cumpleaños Temático',
-    subtitle: 'Con toppers, perlas y estilo divertido',
-    description: 'Torta personalizada con toppers impresos o mensajes divertidos, grageas de colores y perlas comestibles. Cuéntanos tu temática o sube tu foto de referencia y la hacemos realidad.',
-    price: 8.00,
-    priceLabel: 'Desde $8.00',
-    badge: 'Temático',
-    popular: false,
-    customizable: true,
-    isBox: false,
-    isEvent: false,
-    requiresForWhom: true,
-    allowReferencePhoto: true,
-    requiresDeposit: true,
-    image: './assets/pastel-cumple.jpg',
-    sizes: CAKE_TIERS,
-    flavors: CAKE_FLAVORS,
-    fillings: CAKE_FILLINGS,
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
-    leadNote: 'Diseños muy elaborados o +15 porciones se cotizan por WhatsApp'
-  },
 
-  // ---------- CUCHAREABLES REALES (stock en vivo + precio editable) ----------
+  // ---------- CUCHAREABLES (dentro de POSTRES, con tema de color dinámico por sabor) ----------
   {
     id: 'cuchareable-chocomoka',
-    category: 'cuchareables',
+    category: 'postres',
+    subcategory: 'cuchareables',
     name: 'Cuchareable Choco Moka',
     subtitle: 'Chocolate en tres leches, crema de café y manjar',
     description: 'Bizcocho de chocolate mojado en tres leches, crema de café artesanal y manjar cremoso. Sellado con nuestro sticker “¡Gracias por tu compra, disfrútalo!”.',
@@ -174,6 +201,15 @@ export const PRODUCTS = [
     defaultStock: 10,
     usesCuchareablePrice: true,
     image: './assets/cuchareable-chocomoka.jpg',
+    flavorTheme: {
+      label: 'Choco Moka',
+      bg: '#F5EAE0',
+      bgEnd: '#E5CCB6',
+      accent: '#603B24',
+      border: '#D4AF8E',
+      pillBg: '#EFE0D1',
+      dot: '#6F4328'
+    },
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
@@ -183,7 +219,8 @@ export const PRODUCTS = [
   },
   {
     id: 'cuchareable-franui',
-    category: 'cuchareables',
+    category: 'postres',
+    subcategory: 'cuchareables',
     name: 'Cuchareable Franui',
     subtitle: 'Vainilla en tres leches, manjar, frutos rojos y Franui',
     description: 'Bizcocho de vainilla mojado en tres leches, manjar, trocitos de chocolate, salsa de frutos rojos y topping Franui. ¡Una mezcla dulce y adictiva!',
@@ -198,6 +235,15 @@ export const PRODUCTS = [
     defaultStock: 8,
     usesCuchareablePrice: true,
     image: './assets/cuchareable-fresas.jpg',
+    flavorTheme: {
+      label: 'Franui',
+      bg: '#FDEAF0',
+      bgEnd: '#F7C6D7',
+      accent: '#B4325B',
+      border: '#EC9FB9',
+      pillBg: '#FBDCE6',
+      dot: '#C93B68'
+    },
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
@@ -207,7 +253,8 @@ export const PRODUCTS = [
   },
   {
     id: 'cuchareable-tres-leches',
-    category: 'cuchareables',
+    category: 'postres',
+    subcategory: 'cuchareables',
     name: 'Cuchareable Tres Leches',
     subtitle: 'Bizcocho clásico mojado en tres leches',
     description: 'Nuestro clásico irresistible: bizcocho esponjoso artesanal mojado en nuestra receta cremosa de tres leches.',
@@ -222,6 +269,15 @@ export const PRODUCTS = [
     defaultStock: 6,
     usesCuchareablePrice: true,
     image: './assets/vasitos-frutos-rojos.jpg',
+    flavorTheme: {
+      label: 'Tres Leches',
+      bg: '#EBF7FD',
+      bgEnd: '#CCEAF8',
+      accent: '#2C6C92',
+      border: '#97CFE9',
+      pillBg: '#DCF1FB',
+      dot: '#3E82AA'
+    },
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
@@ -231,7 +287,8 @@ export const PRODUCTS = [
   },
   {
     id: 'cuchareable-pistacho',
-    category: 'cuchareables',
+    category: 'postres',
+    subcategory: 'cuchareables',
     name: 'Cuchareable Pistacho',
     subtitle: 'Chocolate en tres leches, frutos rojos y salsa de pistacho',
     description: 'Bizcocho de chocolate mojado en tres leches, salsa de frutos rojos y salsa cremosa de pistacho. Elaborado con ingredientes reales.',
@@ -246,6 +303,15 @@ export const PRODUCTS = [
     defaultStock: 3,
     usesCuchareablePrice: true,
     image: './assets/cuchareable-chocomoka.jpg',
+    flavorTheme: {
+      label: 'Pistacho',
+      bg: '#EAF7EC',
+      bgEnd: '#C8E7CE',
+      accent: '#317042',
+      border: '#95CEA0',
+      pillBg: '#DAF0DE',
+      dot: '#4A8E59'
+    },
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
@@ -256,7 +322,8 @@ export const PRODUCTS = [
   },
   {
     id: 'cuchareable-la-manaba',
-    category: 'cuchareables',
+    category: 'postres',
+    subcategory: 'cuchareables',
     name: 'Cuchareable La Manaba',
     subtitle: 'Vainilla mojado en rompope artesanal y manjar',
     description: 'Bizcocho de vainilla mojado en rompope artesanal (¡es el único cuchareable que NO lleva tres leches!) acompañado de manjar suave.',
@@ -271,6 +338,15 @@ export const PRODUCTS = [
     defaultStock: 5,
     usesCuchareablePrice: true,
     image: './assets/cuchareable-fresas.jpg',
+    flavorTheme: {
+      label: 'La Manaba',
+      bg: '#FDF3DF',
+      bgEnd: '#F5DCAC',
+      accent: '#9A6018',
+      border: '#E4BC72',
+      pillBg: '#FAEBCA',
+      dot: '#C48129'
+    },
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
@@ -279,7 +355,7 @@ export const PRODUCTS = [
     leadNote: 'Receta especial sin tres leches · Contiene rompope y lácteos'
   },
 
-  // ---------- POSTRES & TARTA VASCA ----------
+  // ---------- OTROS POSTRES ARTESANALES ----------
   {
     id: 'tarta-vasca',
     category: 'postres',
@@ -378,7 +454,7 @@ export const PRODUCTS = [
     leadNote: 'Ideal para acompañar tu café de la tarde'
   },
 
-  // ---------- FECHAS ESPECIALES / TEMPORADA (paquetes cerrados, NO armables) ----------
+  // ---------- POSTRES DE TEMPORADA (paquetes cerrados, NO armables) ----------
   {
     id: 'temp-navidad-chocobombas',
     category: 'temporada',
@@ -496,7 +572,7 @@ export const PRODUCTS = [
     category: 'fit',
     name: 'Pastel de Banano Fit (con proteína)',
     subtitle: 'Banano maduro, proteína y textura húmeda deliciosa',
-    description: 'Próximamente en Mishu-K: pastel saludable de banano con proteína, ideal como snack pre o post entreno en El Coca.',
+    description: 'Próximamente en Mishu-K: pastel saludable de banano con proteína, ideal como snack pre o post entreno.',
     price: 5.00,
     priceLabel: 'Próximamente',
     badge: 'Próximamente',
@@ -518,7 +594,7 @@ export const PRODUCTS = [
     category: 'eventos',
     name: 'Mesa de Eventos Mishu-K',
     subtitle: 'Mix de bocaditos dulces y salados para celebraciones',
-    description: 'Ideal para cumpleaños, baby showers, grados o reuniones en El Coca. Elige la combinación exacta de postres y bocaditos para tus invitados y añade los colores o temática de tu evento.',
+    description: 'Ideal para cumpleaños, baby showers, grados o reuniones. Elige la combinación exacta de postres y bocaditos para tus invitados y añade los colores o temática de tu evento.',
     price: 45.00,
     priceLabel: 'Desde $45.00',
     badge: 'Eventos',
@@ -549,31 +625,6 @@ export const PRODUCTS = [
 export const DEFAULT_STOCK = Object.fromEntries(
   PRODUCTS.filter((p) => p.trackStock).map((p) => [p.id, Number(p.defaultStock ?? 0)])
 );
-
-export const HERO_SLIDES = [
-  {
-    id: 'hero-1',
-    pill: '100% Tienda Online · El Coca',
-    title: 'Robamos miradas y conquistamos paladares',
-    subtitle: 'Agenda pasteles personalizados desde $8, cuchareables frescos con stock en vivo y Tarta Vasca. Sin crear cuenta.',
-    image: './assets/hero-banner.png',
-    primaryLabel: 'Ver menú y agendar',
-    primaryAction: 'scroll-menu',
-    secondaryLabel: 'Personalizar pastel',
-    secondaryAction: 'open-coquette'
-  },
-  {
-    id: 'hero-2',
-    pill: 'Pasteles 8:00 am – 3:00 pm · Cuchareables 1:00 pm – 4:30 pm',
-    title: 'Fechas especiales, fidelidad y mesas dulces',
-    subtitle: 'Acumula 15 pedidos y gana 1 postre pequeño gratis (según disponibilidad). Además, te recordamos tus celebraciones.',
-    image: './assets/mesas-eventos.png',
-    primaryLabel: 'Ver Fechas Especiales',
-    primaryAction: 'filter-temporada',
-    secondaryLabel: 'Ver mi tarjeta de fidelidad',
-    secondaryAction: 'go-lookup'
-  }
-];
 
 export const DEFAULT_TEMPLATES = {
   received: '¡Hola {cliente}! 💙 Recibimos tu pedido *#{codigo}* en *Mishu-K*:\n\n{productos}\n📅 Entrega: {fecha} · {hora}\n📍 Domicilio: {direccion}\n💌 Dedicatoria: {dedicatoria}\n💵 Total: {total}\n\nEn breve te confirmamos disponibilidad y comprobante. ¡Miau, gracias por elegirnos! 🐱✨',
@@ -674,8 +725,8 @@ export function createSeedOrders() {
       },
       items: [
         {
-          productId: 'pastel-coquette',
-          name: 'Pastel Coquette Personalizado',
+          productId: 'pastel-personalizado',
+          name: 'Pastel Personalizado',
           image: './assets/pastel-coquette.jpg',
           sizeLabel: '8 a 10 porciones',
           unitPrice: 37.00,
@@ -768,7 +819,7 @@ export function createSeedOrders() {
       sector: 'La Victoria',
       reference: 'Edificio blanco portón negro',
       depositorName: 'Sofía Medina',
-      depositAmount: 34.50,
+      depositAmount: 33.50,
       balanceDue: 0,
       customer: {
         cedula: '2200778899',
@@ -793,16 +844,16 @@ export function createSeedOrders() {
           name: 'Cuchareable La Manaba',
           image: './assets/cuchareable-fresas.jpg',
           sizeLabel: 'Unidad individual',
-          unitPrice: 4.50,
+          unitPrice: 3.50,
           qty: 1,
           dedication: '',
           notes: '',
           mix: null
         }
       ],
-      subtotal: 32.50,
+      subtotal: 31.50,
       deliveryFee: 2.00,
-      total: 34.50,
+      total: 33.50,
       notes: '',
       adminNotes: 'Pagado completo.'
     },
@@ -884,8 +935,8 @@ export function createSeedOrders() {
       },
       items: [
         {
-          productId: 'pastel-cerezas',
-          name: 'Pastel Vintage Cerezas',
+          productId: 'pastel-personalizado',
+          name: 'Pastel Personalizado',
           image: './assets/pastel-cerezas.jpg',
           sizeLabel: 'Mini · 2 porciones',
           unitPrice: 8.00,
@@ -1020,8 +1071,8 @@ export function createSeedOrders() {
       },
       items: [
         {
-          productId: 'pastel-cumple',
-          name: 'Pastel Cumpleaños Temático',
+          productId: 'pastel-personalizado',
+          name: 'Pastel Personalizado',
           image: './assets/pastel-cumple.jpg',
           sizeLabel: 'Mediano · 12 a 15 porciones',
           unitPrice: 48.00,
@@ -1059,7 +1110,7 @@ export function createSeedCelebrations() {
       title: 'Cumpleaños de mamá',
       date: addDaysLocal(now, 3),
       notifyDaysBefore: 5,
-      preferredProduct: 'Pastel Coquette celeste (12–15 porciones)',
+      preferredProduct: 'Pastel personalizado celeste (12–15 porciones)',
       channel: 'whatsapp',
       remindedForYear: null,
       notes: 'Le encantan los sabores de frutos rojos y poco azúcar.',
@@ -1078,7 +1129,7 @@ export function createSeedCelebrations() {
       title: 'Aniversario con Daniela',
       date: addDaysLocal(now, 6),
       notifyDaysBefore: 7,
-      preferredProduct: 'Cuchareables Franui + Choco Moka',
+      preferredProduct: 'Cuchareables Franui y Choco Moka',
       channel: 'whatsapp',
       remindedForYear: null,
       notes: 'Prefiere entrega tipo 3:00 pm sorpresa.',
@@ -1114,7 +1165,7 @@ export function createSeedReviews() {
       isDemo: true,
       customerName: 'Camila Paredes',
       rating: 5,
-      productTag: 'Pastel Coquette Personalizado',
+      productTag: 'Pastel Personalizado',
       comment: '¡Quedó hermoso el pastel celeste! El ganache de chocolate estuvo increíble y la entrega súper puntual.',
       status: 'approved',
       createdAt: new Date(now.getTime() - 1000 * 60 * 60 * 24 * 6).toISOString()
@@ -1144,7 +1195,7 @@ export function createSeedReviews() {
       isDemo: true,
       customerName: 'Diego Morales',
       rating: 5,
-      productTag: 'Pastel Cumpleaños Temático',
+      productTag: 'Pastel Personalizado',
       comment: 'Excelente atención y el pastel de 12–15 porciones alcanzó perfecto para todos. ¡Recomendadísima!',
       status: 'pending',
       createdAt: new Date(now.getTime() - 1000 * 60 * 60 * 6).toISOString()

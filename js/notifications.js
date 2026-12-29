@@ -121,6 +121,35 @@ export function playMeowChime() {
   }
 }
 
+export function formatNaturalOrderItems(items) {
+  if (!Array.isArray(items) || !items.length) return 'pedido Mishu-K';
+  const parts = items.map((item) => {
+    const qty = Math.max(1, Number(item.qty || 1));
+    let label = String(item.name || 'producto Mishu-K').trim();
+
+    if (/^cuchareable\s+/i.test(label)) {
+      const flavor = label.replace(/^cuchareable\s+/i, '');
+      label = qty === 1 ? `cuchareable ${flavor}` : `cuchareables ${flavor}`;
+    } else if (/^pastel\s+/i.test(label)) {
+      const details = [
+        item.sizeLabel,
+        item.flavor,
+        item.filling
+      ].filter(Boolean).join(' · ');
+      const base = qty === 1 ? label.toLowerCase() : `pasteles ${label.replace(/^pastel\s+/i, '').toLowerCase()}`;
+      label = details ? `${base} (${details})` : base;
+    } else if (item.sizeLabel && !/unidad individual/i.test(item.sizeLabel)) {
+      label = `${label} (${item.sizeLabel})`;
+    }
+
+    return `${qty} ${label}`;
+  });
+
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return `${parts[0]} y ${parts[1]}`;
+  return `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`;
+}
+
 export function formatItemsText(items) {
   return (items || [])
     .map((item) => {
@@ -386,9 +415,11 @@ export function checkUpcomingAlerts(orders, celebrations, settings, notifiedSet)
       const key = `ord-${o.id}-${today}`;
       if (!notifiedSet.has(key)) {
         notifiedSet.add(key);
-        const msg = `Entrega hoy (${o.timeSlot}) · ${o.customer?.name || ''}`;
-        sendBrowserNotification(`🧁 Mishu-K #${o.code}`, msg, key);
-        alerts.push({ type: 'order', title: `Entrega hoy #${o.code}`, body: msg });
+        const hora = o.exactTime || o.timeSlot || '';
+        const naturalSummary = formatNaturalOrderItems(o.items);
+        const msg = `A las ${hora} debes entregar ${naturalSummary} para ${o.customer?.name || 'cliente'}`;
+        sendBrowserNotification(`⏰ Mishu-K · Entrega hoy`, msg, key);
+        alerts.push({ type: 'order', title: `Entrega hoy · Hora ${hora}`, body: msg });
       }
     }
   });

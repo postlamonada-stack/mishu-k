@@ -48,6 +48,7 @@ import {
 import {
   requestNotificationPermission,
   renderTemplate,
+  formatNaturalOrderItems,
   buildAdminNotificationWhatsAppUrl,
   buildCelebrationReminderWhatsAppUrl,
   buildStockBroadcastMessage,
@@ -118,11 +119,14 @@ export function renderAdmin(container, callbacks) {
           </div>
           <div class="tomorrow-list">
             ${tomorrowOrders.map((o) => {
-              const itemsShort = (o.items || []).map((i) => `${i.qty}x ${i.name}${i.sizeLabel ? ` (${i.sizeLabel})` : ''}${i.flavor ? ` · ${i.flavor}/${i.filling}` : ''}`).join(' | ');
+              const itemsNatural = formatNaturalOrderItems(o.items);
+              const hasBalanceDue = Number(o.balanceDue || 0) > 0 && o.paymentStatus !== 'paid';
               return `
                 <div class="tomorrow-item">
-                  <span><strong>${escapeHtml(o.exactTime || o.timeSlot)}</strong> · <strong>${escapeHtml(o.customer?.name || '')}</strong> — ${escapeHtml(itemsShort)}</span>
-                  <span style="color:#A86407; font-weight:700;">${Number(o.balanceDue || 0) > 0 ? `Saldo: ${formatCurrency(o.balanceDue)}` : 'Pagado ✅'}</span>
+                  <span><strong>Hora: ${escapeHtml(o.exactTime || o.timeSlot)}</strong> · <strong>${escapeHtml(o.customer?.name || '')}</strong> — ${escapeHtml(itemsNatural)}</span>
+                  ${hasBalanceDue
+                    ? `<span class="pay-status-due">Saldo pendiente: ${formatCurrency(o.balanceDue)}</span>`
+                    : `<span class="pay-status-paid">Pagado</span>`}
                 </div>
               `;
             }).join('')}
@@ -174,8 +178,11 @@ export function renderAdmin(container, callbacks) {
     const lines = [
       `📦 Resumen de producción Mishu-K — ${formatHumanDate(tomorrow, true)}`,
       ...tomorrowOrders.map((o) => {
-        const items = (o.items || []).map((i) => `${i.qty}x ${i.name}${i.sizeLabel ? ` (${i.sizeLabel})` : ''}${i.flavor ? ` [${i.flavor}/${i.filling}]` : ''}`).join(', ');
-        return `• ${o.exactTime || o.timeSlot} — ${o.customer?.name || ''}: ${items}${Number(o.balanceDue || 0) > 0 ? ` (Saldo ${formatCurrency(o.balanceDue)})` : ''}`;
+        const items = formatNaturalOrderItems(o.items);
+        const payTxt = Number(o.balanceDue || 0) > 0 && o.paymentStatus !== 'paid'
+          ? `Saldo pendiente: ${formatCurrency(o.balanceDue)}`
+          : 'Pagado';
+        return `• Hora: ${o.exactTime || o.timeSlot} — ${o.customer?.name || ''}: ${items} (${payTxt})`;
       })
     ].join('\n');
     try {
@@ -194,7 +201,7 @@ export function renderAdmin(container, callbacks) {
       callbacks.showToast(
         res.granted
           ? '🔔 Alertas activadas (incluye resumen de mañana)'
-          : '🔔 Alertas internas activadas (usa .ics para alarmas del celular)',
+          : '🔔 Alertas internas activadas (usa Guardar alarma para tu calendario)',
         'success'
       );
     } else {
@@ -309,7 +316,7 @@ function renderOrdersTab(body, rootContainer, allOrders, settings, callbacks) {
       `).join('')}
     </div>
 
-    ${filtered.length ? filtered.map((o) => renderMiniOrderRow(o, settings)).join('') : `
+    ${filtered.length ? renderGroupedOrders(filtered, today, tomorrow, settings) : `
       <div class="empty-state">
         <div class="emoji">📭</div>
         <h4>No hay pedidos con estos filtros</h4>
@@ -343,13 +350,36 @@ function renderOrdersTab(body, rootContainer, allOrders, settings, callbacks) {
   bindMiniRowActions(body, rootContainer, settings, callbacks);
 }
 
+function renderGroupedOrders(orders, today, tomorrow, settings) {
+  const groups = [
+    { key: 'today', title: '📅 Para hoy', items: [] },
+    { key: 'tomorrow', title: '📦 Para mañana', items: [] },
+    { key: 'upcoming', title: '🗓️ Próximos', items: [] },
+    { key: 'past', title: '📁 Anteriores', items: [] }
+  ];
+  orders.forEach((o) => {
+    if (o.deliveryDate === today) groups[0].items.push(o);
+    else if (o.deliveryDate === tomorrow) groups[1].items.push(o);
+    else if ((o.deliveryDate || '') > tomorrow) groups[2].items.push(o);
+    else groups[3].items.push(o);
+  });
+
+  return groups
+    .filter((g) => g.items.length > 0)
+    .map((g) => `
+      <div class="agenda-group">
+        <h3 class="agenda-group-title">${g.title} <span class="agenda-group-count">${g.items.length}</span></h3>
+        ${g.items.map((o) => renderMiniOrderRow(o, settings)).join('')}
+      </div>
+    `).join('');
+}
+
 function renderMiniOrderRow(o, settings) {
   const st = ORDER_STATUSES.find((s) => s.id === o.status) || ORDER_STATUSES[0];
-  const pay = PAYMENT_STATUSES.find((p) => p.id === o.paymentStatus) || PAYMENT_STATUSES[0];
-  const itemsText = (o.items || []).map((i) => `${i.qty}x ${i.name}`).join(', ');
-  const hasRef = Boolean(o.referencePhoto || o.hasRefPhotoFlag);
-  const hasC1 = Boolean(o.paymentReceipt1 || o.hasReceipt1Flag);
-  const hasC2 = Boolean(o.paymentReceipt2);
+  const naturalItems = formatNaturalOrderItems(o.items);
+  const horaLabel = o.exactTime || o.timeSlot || 'Por confirmar';
+  const hasBalanceDue = Number(o.balanceDue || 0) > 0 && o.paymentStatus !== 'paid' && o.status !== 'cancelled';
+  const isPaid = o.status !== 'cancelled' && !hasBalanceDue;
   const waQuick = buildAdminNotificationWhatsAppUrl(
     o,
     renderTemplate(settings.templates.confirmed, o),
@@ -360,26 +390,29 @@ function renderMiniOrderRow(o, settings) {
     <article class="order-row-mini">
       <div class="order-row-mini-main" data-detail-order="${o.id}">
         <div class="order-row-mini-title">
-          <span class="order-code">#${o.code}</span>
-          <strong>${escapeHtml(o.customer?.name || 'Cliente')}</strong>
+          <strong class="order-client-name">${escapeHtml(o.customer?.name || 'Cliente')}</strong>
+          <span class="order-code-subtle">#${o.code}</span>
           <span class="status-pill" style="background:${st.bg}; color:${st.color};">${st.icon} ${st.shortLabel}</span>
-          <span class="status-pill" style="background:${pay.bg}; color:${pay.color};">${pay.label}</span>
         </div>
-        <div class="order-row-mini-sub">
-          📅 <strong>${formatHumanDate(o.deliveryDate)}</strong> (${escapeHtml(o.exactTime || o.timeSlot)}) · ${escapeHtml(itemsText)} · <strong>${formatCurrency(o.total)}</strong>
+        <div class="order-row-mini-product">
+          ${escapeHtml(naturalItems)}
         </div>
-        <div class="order-row-mini-tags">
-          ${o.forWhom ? `<span class="att-badge">🎂 Para: ${escapeHtml(o.forWhom)}</span>` : ''}
-          ${Number(o.balanceDue || 0) > 0 && o.status !== 'cancelled' ? `<span class="att-badge" style="background:var(--amber-bg); color:#A86407;">Saldo: ${formatCurrency(o.balanceDue)}</span>` : ''}
-          ${hasRef ? '<span class="att-badge">📸 Ref</span>' : ''}
-          ${hasC1 ? '<span class="att-badge">🧾 Comp. 1</span>' : ''}
-          ${hasC2 ? '<span class="att-badge" style="background:var(--mint-bg); color:#16794C;">🧾 Comp. 2</span>' : ''}
+        <div class="order-row-mini-meta">
+          <span class="order-hour-text">Hora: <strong>${escapeHtml(horaLabel)}</strong></span>
+          <span class="meta-dot">·</span>
+          <span>${formatHumanDate(o.deliveryDate)}</span>
+          <span class="meta-dot">·</span>
+          ${hasBalanceDue
+            ? `<span class="pay-status-due">Saldo pendiente: ${formatCurrency(o.balanceDue)}</span>`
+            : isPaid
+              ? `<span class="pay-status-paid">Pagado</span>`
+              : `<span style="color:var(--muted); font-weight:700;">Cancelado</span>`}
         </div>
       </div>
 
       <div class="order-row-mini-actions">
         <a class="btn btn-whatsapp btn-sm" href="${waQuick}" target="_blank" rel="noopener">📲 WhatsApp</a>
-        <button class="btn btn-secondary btn-sm" data-detail-order="${o.id}">Ver perfil / detalle</button>
+        <button class="btn btn-secondary btn-sm" data-detail-order="${o.id}">Ver detalle</button>
       </div>
     </article>
   `;
@@ -636,7 +669,7 @@ function renderRemindersTab(body, rootContainer, dueCels, settings, callbacks) {
             <button class="btn btn-ghost btn-sm" data-mark-reminded="${c.id}" data-rem-year="${c._nextYear}">
               ${alreadyReminded ? 'Desmarcar' : 'Marcar recordado ✅'}
             </button>
-            <button class="btn btn-secondary btn-sm" data-ics-cel-admin="${c.id}">📅 .ics</button>
+            <button class="btn btn-secondary btn-sm" data-ics-cel-admin="${c.id}">📅 Alarma</button>
             <button class="btn btn-danger btn-sm" data-del-cel-admin="${c.id}">Eliminar</button>
           </div>
         </article>
@@ -842,12 +875,12 @@ function openOrderDetailModal(order, rootContainer, callbacks) {
               <hr style="border:0; border-top:1px dashed var(--border-strong); margin:8px 0;">
               ${(order.items || []).map((i) => {
                 const mx = formatMixSummary(i.mix);
-                return `<div>• <strong>${i.qty}x ${escapeHtml(i.name)}</strong> (${escapeHtml(i.sizeLabel || '')})${i.flavor ? ` · ${escapeHtml(i.flavor)} / ${escapeHtml(i.filling)}` : ''}${i.cakeColor ? ` · Color: ${escapeHtml(i.cakeColor)}` : ''}${mx ? ` — <em>${escapeHtml(mx)}</em>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</div>`;
+                return `<div>• <strong>${escapeHtml(formatNaturalOrderItems([i]))}</strong>${i.cakeColor ? ` · Color: ${escapeHtml(i.cakeColor)}` : ''}${mx ? ` — <em>${escapeHtml(mx)}</em>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</div>`;
               }).join('')}
               <div style="margin-top:6px;">
                 <strong>Total: ${formatCurrency(order.total)}</strong>
                 ${Number(order.depositAmount || 0) > 0 ? ` · Abono: ${formatCurrency(order.depositAmount)}` : ''}
-                ${Number(order.balanceDue || 0) > 0 ? ` · <span style="color:#A86407;">Saldo pendiente: ${formatCurrency(order.balanceDue)}</span>` : ' · <span style="color:#16794C;">Sin saldo pendiente ✅</span>'}
+                ${Number(order.balanceDue || 0) > 0 && order.paymentStatus !== 'paid' ? ` · <span class="pay-status-due">Saldo pendiente: ${formatCurrency(order.balanceDue)}</span>` : ' · <span class="pay-status-paid">Pagado</span>'}
               </div>
             </div>
 
@@ -916,7 +949,7 @@ function openOrderDetailModal(order, rootContainer, callbacks) {
           <div class="modal-footer">
             <button type="button" class="btn btn-danger btn-sm" id="odDelete">Eliminar pedido</button>
             <div style="display:flex; gap:8px;">
-              <button type="button" class="btn btn-secondary btn-sm" id="odIcs">📅 .ics</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="odIcs">📅 Guardar alarma</button>
               <button type="button" class="btn btn-primary btn-sm" id="odSave">Guardar cambios</button>
             </div>
           </div>
@@ -1253,7 +1286,7 @@ export function openMagicImportPreview(kind, payload, callbacks) {
             <div style="background:var(--celeste-50); border:1px solid var(--border); border-radius:10px; padding:10px; font-size:0.86rem;">
               ${(payload.items || []).map((i) => {
                 const mx = formatMixSummary(i.mix);
-                return `<div style="margin-bottom:4px;">• <strong>${i.qty}x ${escapeHtml(i.name)}</strong> (${formatCurrency(i.unitPrice * i.qty)})${mx ? `<br><small style="color:var(--brand-700);">${escapeHtml(mx)}</small>` : ''}${i.dedication ? `<br><small style="color:var(--muted);">💌 “${escapeHtml(i.dedication)}”</small>` : ''}</div>`;
+                return `<div style="margin-bottom:4px;">• <strong>${escapeHtml(formatNaturalOrderItems([i]))}</strong> (${formatCurrency(i.unitPrice * i.qty)})${mx ? `<br><small style="color:var(--brand-700);">${escapeHtml(mx)}</small>` : ''}${i.dedication ? `<br><small style="color:var(--muted);">💌 “${escapeHtml(i.dedication)}”</small>` : ''}</div>`;
               }).join('')}
               <div style="margin-top:8px; font-weight:700;">Total: ${formatCurrency(payload.total)}</div>
             </div>

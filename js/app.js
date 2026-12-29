@@ -1,4 +1,4 @@
-// Punto de entrada de Mishu-K PWA v2: Router, loader gatito, ?import=, instalación móvil, toasts y alertas
+// Punto de entrada de Mishu-K PWA v3: Router con vistas dedicadas, loader gatito, fidelidad y carrito página completa
 import {
   initStore,
   getSettings,
@@ -11,12 +11,13 @@ import {
   formatCurrency
 } from './store.js';
 import { checkUpcomingAlerts } from './notifications.js';
-import { renderStorefront } from './ui-storefront.js';
-import { openCartDrawer, renderCheckout } from './ui-checkout.js';
+import { renderStorefront, renderCategoryPage } from './ui-storefront.js';
+import { renderCartView, renderCheckout } from './ui-checkout.js';
 import { renderLookup, setLookupQuery } from './ui-lookup.js';
 import { renderAdmin, openMagicImportPreview } from './ui-admin.js';
 
 let currentView = 'store';
+let currentCategoryId = 'pasteles';
 let deferredInstallPrompt = null;
 const notifiedSet = new Set();
 
@@ -29,7 +30,6 @@ function init() {
   registerServiceWorker();
   startAlertLoop();
 
-  // Ocultar loader animado del gatito corriendo con pastelito
   setTimeout(() => {
     const loader = document.getElementById('mishukLoader');
     if (loader) {
@@ -46,25 +46,36 @@ const callbacks = {
   openCartOrCheckout: () => {
     const totals = getCartTotals(getSettings());
     if (totals.itemCount > 0) navigate('checkout');
-    else openCartDrawer(callbacks);
+    else navigate('cart');
   },
   showToast
 };
 
 function navigate(view, opts = {}) {
   currentView = view;
-  if (view === 'lookup' && opts.query) {
+  if (view === 'category' && opts.categoryId) {
+    currentCategoryId = opts.categoryId;
+  }
+  if (view === 'lookup' && opts.query !== undefined) {
     setLookupQuery(opts.query);
   }
 
+  // Estado activo en header y barra móvil
   document.querySelectorAll('[data-nav]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.nav === view);
+    const navTarget = btn.dataset.nav;
+    const isActive =
+      navTarget === view ||
+      (navTarget === 'store' && view === 'category') ||
+      (navTarget === 'cart' && view === 'checkout');
+    btn.classList.toggle('is-active', isActive);
   });
 
   const main = document.getElementById('appMain');
   if (!main) return;
 
   if (view === 'store') renderStorefront(main, callbacks);
+  else if (view === 'category') renderCategoryPage(main, currentCategoryId, callbacks);
+  else if (view === 'cart') renderCartView(main, callbacks);
   else if (view === 'checkout') renderCheckout(main, callbacks);
   else if (view === 'lookup') renderLookup(main, callbacks);
   else if (view === 'admin') renderAdmin(main, callbacks);
@@ -104,7 +115,7 @@ function updateBadges() {
 
   const floatPill = document.getElementById('floatingCartPill');
   if (floatPill) {
-    const showPill = cartTotals.itemCount > 0 && currentView === 'store';
+    const showPill = cartTotals.itemCount > 0 && (currentView === 'store' || currentView === 'category');
     floatPill.classList.toggle('hidden', !showPill);
     const label = document.getElementById('floatCartLabel');
     const total = document.getElementById('floatCartTotal');
@@ -119,9 +130,9 @@ function bindGlobalChrome() {
   });
 
   document.getElementById('headerBrandBtn')?.addEventListener('click', () => navigate('store'));
-  document.getElementById('headerCartBtn')?.addEventListener('click', () => openCartDrawer(callbacks));
-  document.getElementById('mbCartBtn')?.addEventListener('click', () => openCartDrawer(callbacks));
-  document.getElementById('floatingCartPill')?.addEventListener('click', () => openCartDrawer(callbacks));
+  document.getElementById('headerLoyaltyBtn')?.addEventListener('click', () => navigate('lookup'));
+  document.getElementById('headerCartBtn')?.addEventListener('click', () => navigate('cart'));
+  document.getElementById('floatingCartPill')?.addEventListener('click', () => navigate('cart'));
 
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();

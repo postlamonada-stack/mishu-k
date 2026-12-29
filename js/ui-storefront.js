@@ -1,8 +1,12 @@
-// Storefront v2 de Mishu-K: menú real, stock en vivo, alérgenos, pasteles con foto y reseñas moderadas
+// Storefront v3 de Mishu-K: Inicio minimalista (4 secciones), páginas dedicadas por categoría y showcase de Cuchareables con fondo dinámico
 import {
+  HERO_BANNER,
   CATEGORIES,
+  CAKE_TIERS,
+  CAKE_FLAVORS,
+  CAKE_FILLINGS,
+  CAKE_GALLERY,
   PRODUCTS,
-  HERO_SLIDES,
   QUICK_DEDICATIONS
 } from './data.js';
 import {
@@ -20,66 +24,36 @@ import {
 } from './store.js';
 import { buildWhatsAppQuoteUrl } from './notifications.js';
 
-let state = {
-  heroIndex: 0,
-  heroTimer: null,
-  category: 'all',
-  quickFilter: 'all',
-  search: ''
-};
+let selectedFlavorIdx = 0;
 
+// ---------- 1. PORTADA LIMPIA (SOLO 4 SECCIONES, CERO REPETICIÓN) ----------
 export function renderStorefront(container, callbacks) {
   const settings = getSettings();
   const nextDate = getNextOpenDate(settings);
-  const popularProducts = PRODUCTS
-    .filter((p) => p.popular && !p.comingSoon)
-    .slice(0, 4)
-    .map((p) => getEffectiveProduct(p, settings));
-  const filtered = getFilteredProducts(settings);
   const approvedReviews = getApprovedReviews();
 
   container.innerHTML = `
     <div class="container">
-      <!-- Hero Carousel -->
-      <section class="hero-carousel" aria-label="Destacados Mishu-K">
-        <div class="hero-slides">
-          ${HERO_SLIDES.map((s, idx) => `
-            <article class="hero-slide ${idx === state.heroIndex ? 'is-active' : ''}" data-slide="${idx}">
-              <img class="hero-bg" src="${s.image}" alt="${s.title}">
-              <div class="hero-scrim"></div>
-              <div class="hero-content">
-                <div class="hero-pill">💙 ${s.pill}</div>
-                <h1>${s.title}</h1>
-                <p>${s.subtitle}</p>
-                <div class="hero-cta-row">
-                  <button class="btn btn-primary" data-hero-action="${s.primaryAction}">${s.primaryLabel}</button>
-                  <button class="btn btn-secondary" data-hero-action="${s.secondaryAction}">${s.secondaryLabel}</button>
-                </div>
-              </div>
-            </article>
-          `).join('')}
-        </div>
-        <button class="hero-arrow hero-arrow--prev" id="heroPrev" aria-label="Slide anterior">‹</button>
-        <button class="hero-arrow hero-arrow--next" id="heroNext" aria-label="Siguiente slide">›</button>
-        <div class="hero-dots" role="tablist" aria-label="Slides principales">
-          ${HERO_SLIDES.map((_, idx) => `
-            <button
-              class="hero-dot ${idx === state.heroIndex ? 'is-active' : ''}"
-              data-hero-dot="${idx}"
-              role="tab"
-              aria-selected="${idx === state.heroIndex}"
-              aria-label="Ir a la diapositiva ${idx + 1}"
-            ></button>
-          `).join('')}
+      <!-- 1. Hero Banner único y limpio -->
+      <section class="hero-single" aria-label="Inicio Mishu-K">
+        <img class="hero-bg" src="${HERO_BANNER.image}" alt="${escapeAttr(HERO_BANNER.title)}">
+        <div class="hero-scrim"></div>
+        <div class="hero-content">
+          <h1>${escapeHtml(HERO_BANNER.title)}</h1>
+          <p>${escapeHtml(HERO_BANNER.subtitle)}</p>
+          <div class="hero-cta-row">
+            <button class="btn btn-primary" id="heroPastelesBtn">🎂 Personalizar mi pastel</button>
+            <button class="btn btn-secondary" id="heroPostresBtn">Ver postres →</button>
+          </div>
         </div>
       </section>
 
-      <!-- Barra informativa NO BLOQUEANTE con horarios reales -->
-      <section class="schedule-strip" aria-label="Información de entregas">
+      <!-- 2. Horarios de atención (una sola vez, compacto) -->
+      <section class="schedule-strip" aria-label="Horarios de atención">
         <div class="schedule-items">
           <div class="schedule-item">
             <span class="dot-live"></span>
-            <span><strong>100% Tienda Online</strong> · El Coca</span>
+            <span><strong>Horarios:</strong></span>
           </div>
           <div class="schedule-item">
             <span>🎂</span>
@@ -87,102 +61,42 @@ export function renderStorefront(container, callbacks) {
           </div>
           <div class="schedule-item">
             <span>🥄</span>
-            <span>Cuchareables: <strong>1:00 pm – 4:30 pm</strong></span>
+            <span>Postres y cuchareables: <strong>1:00 pm – 4:30 pm</strong></span>
           </div>
           <div class="schedule-item">
             <span>📅</span>
             <span>Próximo día regular: <strong>${formatHumanDate(nextDate)}</strong></span>
           </div>
         </div>
-        <button class="btn btn-secondary btn-sm" id="stripAgendaBtn">Agendar fecha →</button>
       </section>
 
-      <!-- Categorías visuales -->
+      <!-- 3. ¿Qué te provoca hoy? — EXACTAMENTE 5 categorías (cada una abre su propia página) -->
       <section aria-label="Categorías">
         <div class="section-head">
           <div>
             <h2>¿Qué te provoca hoy?</h2>
-            <p>Explora libremente, revisa stock en vivo e ingredientes/alérgenos de cada postre</p>
+            <p>Elige una categoría para ver detalles, sabores y disponibilidad</p>
           </div>
         </div>
-        <div class="category-strip">
+        <div class="category-strip category-strip--five">
           ${CATEGORIES.map((c) => `
-            <button class="cat-card ${state.category === c.id ? 'is-active' : ''}" data-cat="${c.id}">
+            <button class="cat-card" data-open-cat="${c.id}">
               <div class="cat-thumb">
-                <img src="${c.image}" alt="${c.name}">
+                <img src="${c.image}" alt="${escapeAttr(c.name)}" loading="lazy">
               </div>
-              <span>${c.shortName}</span>
+              <span class="cat-title">${escapeHtml(c.shortName)}</span>
+              <small class="cat-desc">${escapeHtml(c.desc)}</small>
             </button>
           `).join('')}
         </div>
       </section>
 
-      <!-- Los más pedidos -->
-      <section aria-label="Los más pedidos">
-        <div class="section-head">
-          <div>
-            <h2>💙 Los más pedidos en Mishu-K</h2>
-            <p>Nuestros favoritos preparados frescos bajo pedido</p>
-          </div>
-        </div>
-        <div class="products-grid">
-          ${popularProducts.map((p) => renderProductCard(p)).join('')}
-        </div>
-      </section>
-
-      <!-- Catálogo completo con búsqueda y filtros -->
-      <section id="catalogo" aria-label="Menú completo">
-        <div class="section-head">
-          <div>
-            <h2>Nuestro Menú</h2>
-            <p>Toca cualquier dulce para elegir tamaño, sabores, foto de referencia y dedicatoria</p>
-          </div>
-          <span class="status-pill" style="background: var(--celeste-100); color: var(--brand-700);">
-            ${filtered.length} ${filtered.length === 1 ? 'opción' : 'opciones'}
-          </span>
-        </div>
-
-        <div class="menu-toolbar">
-          <div class="search-box">
-            <span class="search-icon">🔍</span>
-            <input
-              type="search"
-              id="menuSearch"
-              placeholder="Buscar pastel, pistacho, manaba, tarta vasca..."
-              value="${escapeAttr(state.search)}"
-              aria-label="Buscar en el menú"
-            >
-          </div>
-          <div class="chip-row">
-            <button class="filter-chip ${state.quickFilter === 'all' ? 'is-active' : ''}" data-qfilter="all">Todos</button>
-            <button class="filter-chip ${state.quickFilter === 'cake' ? 'is-active' : ''}" data-qfilter="cake">Pasteles</button>
-            <button class="filter-chip ${state.quickFilter === 'cuchareable' ? 'is-active' : ''}" data-qfilter="cuchareable">Cuchareables</button>
-            <button class="filter-chip ${state.quickFilter === 'temporada' ? 'is-active' : ''}" data-qfilter="temporada">Temporada</button>
-            <button class="filter-chip ${state.quickFilter === 'instock' ? 'is-active' : ''}" data-qfilter="instock">Disponibles hoy</button>
-            <button class="filter-chip ${state.quickFilter === 'fit' ? 'is-active' : ''}" data-qfilter="fit">Próximamente Fit</button>
-          </div>
-        </div>
-
-        ${filtered.length ? `
-          <div class="products-grid products-grid--catalog">
-            ${filtered.map((p) => renderProductCard(p)).join('')}
-          </div>
-        ` : `
-          <div class="empty-state">
-            <div class="emoji">🍰</div>
-            <h4>No encontramos productos con ese filtro</h4>
-            <p>Prueba otra palabra o limpia la búsqueda para ver todo el menú.</p>
-            <button class="btn btn-secondary btn-sm" id="clearFiltersBtn">Ver todo el menú</button>
-          </div>
-        `}
-      </section>
-
-      <!-- Reseñas Verificadas (moderadas por Mishito) -->
+      <!-- 4. Reseñas de clientes -->
       <section class="reviews-section" aria-label="Reseñas de clientes">
         <div class="section-head">
           <div>
-            <h2>⭐ Reseñas de clientes felices</h2>
-            <p>Comentarios reales revisados y aprobados por Mishu-K</p>
+            <h2>⭐ Reseñas de clientes</h2>
+            <p>Experiencias reales revisadas por Mishu-K</p>
           </div>
           <button class="btn btn-secondary btn-sm" id="writeReviewBtn">✍️ Escribir mi reseña</button>
         </div>
@@ -206,130 +120,338 @@ export function renderStorefront(container, callbacks) {
           </div>
         `}
       </section>
-
-      <!-- Promo de Fechas Especiales & Fidelidad -->
-      <section class="celebration-promo" aria-label="Recordatorios y fidelidad">
-        <div>
-          <h3>🎂 Fidelidad Mishu-K y Fechas Especiales</h3>
-          <p>Acumula <strong>15 pedidos</strong> para ganar 1 cuchareable o postre pequeño gratis (según disponibilidad). Además, guarda cumpleaños o aniversarios y te avisamos con tiempo.</p>
-        </div>
-        <button class="btn btn-primary" id="promoCelebrationBtn">Ver mi tarjeta y fechas ✨</button>
-      </section>
     </div>
   `;
 
-  // Hero listeners
-  const setSlide = (idx) => {
-    state.heroIndex = (idx + HERO_SLIDES.length) % HERO_SLIDES.length;
-    container.querySelectorAll('.hero-slide').forEach((el, i) => {
-      el.classList.toggle('is-active', i === state.heroIndex);
-    });
-    container.querySelectorAll('.hero-dot').forEach((el, i) => {
-      el.classList.toggle('is-active', i === state.heroIndex);
-      el.setAttribute('aria-selected', String(i === state.heroIndex));
-    });
-  };
-
-  container.querySelector('#heroPrev')?.addEventListener('click', () => setSlide(state.heroIndex - 1));
-  container.querySelector('#heroNext')?.addEventListener('click', () => setSlide(state.heroIndex + 1));
-  container.querySelectorAll('[data-hero-dot]').forEach((btn) => {
-    btn.addEventListener('click', () => setSlide(Number(btn.dataset.heroDot)));
+  container.querySelector('#heroPastelesBtn')?.addEventListener('click', () => {
+    callbacks.navigate('category', { categoryId: 'pasteles' });
   });
-
-  if (state.heroTimer) clearInterval(state.heroTimer);
-  state.heroTimer = setInterval(() => {
-    if (!document.body.contains(container.querySelector('.hero-carousel'))) return;
-    setSlide(state.heroIndex + 1);
-  }, 6500);
-
-  container.querySelectorAll('[data-hero-action]').forEach((btn) => {
+  container.querySelector('#heroPostresBtn')?.addEventListener('click', () => {
+    callbacks.navigate('category', { categoryId: 'postres' });
+  });
+  container.querySelector('#writeReviewBtn')?.addEventListener('click', () => {
+    openWriteReviewModal(callbacks);
+  });
+  container.querySelectorAll('[data-open-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const action = btn.dataset.heroAction;
-      if (action === 'scroll-menu') {
-        container.querySelector('#catalogo')?.scrollIntoView({ behavior: 'smooth' });
-      } else if (action === 'open-coquette') {
-        openProductModal('pastel-coquette', callbacks);
-      } else if (action === 'filter-temporada') {
-        state.category = 'temporada';
-        state.quickFilter = 'all';
-        renderStorefront(container, callbacks);
-        container.querySelector('#catalogo')?.scrollIntoView({ behavior: 'smooth' });
-      } else if (action === 'go-lookup') {
-        callbacks.navigate('lookup');
-      }
-    });
-  });
-
-  container.querySelector('#stripAgendaBtn')?.addEventListener('click', () => callbacks.openCartOrCheckout());
-  container.querySelector('#promoCelebrationBtn')?.addEventListener('click', () => callbacks.navigate('lookup'));
-  container.querySelector('#writeReviewBtn')?.addEventListener('click', () => openWriteReviewModal(callbacks));
-
-  container.querySelectorAll('[data-cat]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.category = btn.dataset.cat;
-      renderStorefront(container, callbacks);
-      container.querySelector('#catalogo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  });
-
-  container.querySelectorAll('[data-qfilter]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.quickFilter = btn.dataset.qfilter;
-      if (state.quickFilter !== 'instock') {
-        state.category = 'all';
-      }
-      renderStorefront(container, callbacks);
-    });
-  });
-
-  const searchInput = container.querySelector('#menuSearch');
-  if (searchInput) {
-    searchInput.addEventListener('input', (e) => {
-      state.search = e.target.value;
-      const cursorPos = e.target.selectionStart;
-      renderStorefront(container, callbacks);
-      const nextInput = container.querySelector('#menuSearch');
-      if (nextInput) {
-        nextInput.focus();
-        try { nextInput.setSelectionRange(cursorPos, cursorPos); } catch {}
-      }
-    });
-  }
-
-  container.querySelector('#clearFiltersBtn')?.addEventListener('click', () => {
-    state.category = 'all';
-    state.quickFilter = 'all';
-    state.search = '';
-    renderStorefront(container, callbacks);
-  });
-
-  container.querySelectorAll('[data-product-id]').forEach((card) => {
-    card.addEventListener('click', () => {
-      openProductModal(card.dataset.productId, callbacks);
+      callbacks.navigate('category', { categoryId: btn.dataset.openCat });
     });
   });
 }
 
-function getFilteredProducts(settings) {
-  const q = state.search.trim().toLowerCase();
-  return PRODUCTS
-    .map((p) => getEffectiveProduct(p, settings))
-    .filter((p) => {
-      if (state.category !== 'all' && p.category !== state.category) return false;
-      if (state.quickFilter === 'cake' && p.category !== 'pasteles') return false;
-      if (state.quickFilter === 'cuchareable' && p.category !== 'cuchareables') return false;
-      if (state.quickFilter === 'temporada' && p.category !== 'temporada') return false;
-      if (state.quickFilter === 'fit' && !p.comingSoon) return false;
-      if (state.quickFilter === 'instock') {
-        if (p.comingSoon) return false;
-        if (p.trackStock && (getProductStock(p.id) ?? 0) <= 0) return false;
-      }
-      if (q) {
-        const hay = `${p.name} ${p.subtitle} ${p.description} ${p.category} ${(p.allergens || []).join(' ')}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+// ---------- 2. PÁGINA DEDICADA POR CATEGORÍA ----------
+export function renderCategoryPage(container, categoryId, callbacks) {
+  const settings = getSettings();
+  const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES[0];
+
+  if (cat.id === 'pasteles') {
+    renderPastelesPage(container, cat, settings, callbacks);
+    return;
+  }
+  if (cat.id === 'postres') {
+    renderPostresPage(container, cat, settings, callbacks);
+    return;
+  }
+
+  const items = PRODUCTS
+    .filter((p) => p.category === cat.id)
+    .map((p) => getEffectiveProduct(p, settings));
+
+  container.innerHTML = `
+    <div class="container">
+      <div class="subpage-header">
+        <button class="btn btn-ghost btn-sm" id="backHomeBtn">← Volver al inicio</button>
+        <div class="subpage-title-row">
+          <div>
+            <h1>${cat.emoji} ${escapeHtml(cat.name)}</h1>
+            <p>${escapeHtml(cat.desc)}</p>
+          </div>
+        </div>
+      </div>
+
+      ${items.length ? `
+        <div class="products-grid products-grid--catalog">
+          ${items.map((p) => renderProductCard(p)).join('')}
+        </div>
+      ` : `
+        <div class="empty-state">
+          <div class="emoji">${cat.emoji}</div>
+          <h4>Pronto agregaremos más opciones aquí</h4>
+        </div>
+      `}
+    </div>
+  `;
+
+  container.querySelector('#backHomeBtn')?.addEventListener('click', () => callbacks.navigate('store'));
+  container.querySelectorAll('[data-product-id]').forEach((card) => {
+    card.addEventListener('click', () => openProductModal(card.dataset.productId, callbacks));
+  });
+}
+
+// ---------- Subpágina: PASTELES PERSONALIZADOS (Info + Formulario + Portafolio) ----------
+function renderPastelesPage(container, cat, settings, callbacks) {
+  const waQuoteUrl = buildWhatsAppQuoteUrl('Pastel personalizado (+15 porciones o diseño muy elaborado)', settings);
+
+  container.innerHTML = `
+    <div class="container">
+      <div class="subpage-header">
+        <button class="btn btn-ghost btn-sm" id="backHomeBtn">← Volver al inicio</button>
+        <div class="subpage-title-row">
+          <div>
+            <h1>${cat.emoji} Pasteles Personalizados</h1>
+            <p>Cada pastel se diseña a tu gusto: elige tamaño, bizcocho, relleno, colores y dedicatoria.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Información clara de tamaños, precios, bizcochos y rellenos -->
+      <section class="cake-info-grid" aria-label="Información de pasteles personalizados">
+        <div class="page-card">
+          <h2 class="cake-card-title">📏 Tamaños y precios</h2>
+          <div class="cake-tier-list">
+            ${CAKE_TIERS.map((t) => `
+              <div class="cake-tier-row">
+                <div>
+                  <strong>${escapeHtml(t.label)}</strong>
+                  <small>${escapeHtml(t.note)}</small>
+                </div>
+                <span class="cake-tier-price">${formatCurrency(t.price)}</span>
+              </div>
+            `).join('')}
+            <div class="cake-tier-row cake-tier-row--wa">
+              <div>
+                <strong>Más de 15 porciones o diseño muy elaborado</strong>
+                <small>Cotización directa por WhatsApp</small>
+              </div>
+              <a class="btn btn-whatsapp btn-sm" href="${waQuoteUrl}" target="_blank" rel="noopener">💬 Cotizar</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="page-card">
+          <h2 class="cake-card-title">🍰 Bizcochos y rellenos</h2>
+          <div class="cake-option-group">
+            <span class="cake-option-label">Tipos de bizcocho</span>
+            <div class="chip-row">
+              ${CAKE_FLAVORS.map((f) => `<span class="info-pill">🧁 ${escapeHtml(f)}</span>`).join('')}
+            </div>
+          </div>
+          <div class="cake-option-group">
+            <span class="cake-option-label">Rellenos disponibles</span>
+            <div class="chip-row">
+              ${CAKE_FILLINGS.map((f) => `<span class="info-pill">✨ ${escapeHtml(f)}</span>`).join('')}
+            </div>
+          </div>
+          <div class="allergen-info-box" style="margin-top:12px;">
+            ⏰ Entrega de pasteles: <strong>8:00 am – 3:00 pm</strong> · Separamos tu fecha con el <strong>abono del 50%</strong>.<br>
+            <small>El tamaño Mini (2 porciones · $8.00) lleva bizcocho de vainilla y relleno de manjar fijos.</small>
+          </div>
+
+          <div class="cake-cta-stack">
+            <button class="btn btn-primary btn-lg btn-block" id="customizeCakeBtn">
+              🎂 Reservar / Personalizar mi pastel
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Galería de trabajos realizados (SOLO portafolio/referencia) -->
+      <section class="cake-gallery-section" aria-label="Trabajos realizados">
+        <div class="section-head">
+          <div>
+            <h2>📸 Trabajos realizados (referencias)</h2>
+            <p>Algunos diseños que hemos elaborado — cada pastel se cotiza y personaliza según tu idea, tamaño y relleno.</p>
+          </div>
+        </div>
+        <div class="cake-gallery-grid">
+          ${CAKE_GALLERY.map((g) => `
+            <figure class="cake-gallery-card" data-gal-img="${g.image}" data-gal-title="${escapeAttr(g.title)}" role="button" tabindex="0">
+              <div class="cake-gallery-media">
+                <img src="${g.image}" alt="${escapeAttr(g.title)}" loading="lazy">
+                <span class="gallery-zoom-tag">🔍 Ver foto</span>
+              </div>
+              <figcaption>
+                <strong>${escapeHtml(g.title)}</strong>
+                <small>${escapeHtml(g.note)}</small>
+              </figcaption>
+            </figure>
+          `).join('')}
+        </div>
+      </section>
+    </div>
+  `;
+
+  container.querySelector('#backHomeBtn')?.addEventListener('click', () => callbacks.navigate('store'));
+  container.querySelector('#customizeCakeBtn')?.addEventListener('click', () => {
+    openProductModal('pastel-personalizado', callbacks);
+  });
+  container.querySelectorAll('[data-gal-img]').forEach((card) => {
+    card.addEventListener('click', () => openPhotoLightbox(card.dataset.galImg, card.dataset.galTitle));
+  });
+}
+
+// ---------- Subpágina: POSTRES (Showcase Cuchareables con Fondo Dinámico + Más Postres) ----------
+function renderPostresPage(container, cat, settings, callbacks) {
+  const cuchareables = PRODUCTS
+    .filter((p) => p.category === 'postres' && p.subcategory === 'cuchareables')
+    .map((p) => getEffectiveProduct(p, settings));
+  const otherDesserts = PRODUCTS
+    .filter((p) => p.category === 'postres' && p.subcategory !== 'cuchareables')
+    .map((p) => getEffectiveProduct(p, settings));
+
+  if (selectedFlavorIdx >= cuchareables.length) selectedFlavorIdx = 0;
+
+  container.innerHTML = `
+    <div class="container">
+      <div class="subpage-header">
+        <button class="btn btn-ghost btn-sm" id="backHomeBtn">← Volver al inicio</button>
+        <div class="subpage-title-row">
+          <div>
+            <h1>${cat.emoji} Postres & Cuchareables</h1>
+            <p>Entregas de cuchareables y postres: <strong>1:00 pm – 4:30 pm</strong> · Stock actualizado en vivo.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Showcase interactivo de Cuchareables con color de fondo dinámico por sabor -->
+      <section class="cuchareable-stage" id="cuchareableStage" aria-label="Cuchareables por sabor"></section>
+
+      <!-- Más Postres Artesanales -->
+      <section style="margin-top:34px;" aria-label="Más postres artesanales">
+        <div class="section-head">
+          <div>
+            <h2>🍮 Más Postres Artesanales</h2>
+            <p>Tarta Vasca, cheesecake, tartaletas y vasitos listos para disfrutar</p>
+          </div>
+        </div>
+        <div class="products-grid products-grid--catalog">
+          ${otherDesserts.map((p) => renderProductCard(p)).join('')}
+        </div>
+      </section>
+    </div>
+  `;
+
+  container.querySelector('#backHomeBtn')?.addEventListener('click', () => callbacks.navigate('store'));
+  container.querySelectorAll('[data-product-id]').forEach((card) => {
+    card.addEventListener('click', () => openProductModal(card.dataset.productId, callbacks));
+  });
+
+  const stage = container.querySelector('#cuchareableStage');
+
+  const updateStage = () => {
+    const active = cuchareables[selectedFlavorIdx] || cuchareables[0];
+    if (!active || !stage) return;
+    const theme = active.flavorTheme || {
+      label: active.name,
+      bg: '#EBF7FD',
+      bgEnd: '#CCEAF8',
+      accent: '#2C6C92',
+      border: '#97CFE9',
+      pillBg: '#DCF1FB',
+      dot: '#3E82AA'
+    };
+    const stock = getProductStock(active.id) ?? 0;
+    const soldOut = stock <= 0;
+
+    stage.style.background = `linear-gradient(135deg, ${theme.bg} 0%, ${theme.bgEnd} 100%)`;
+    stage.style.borderColor = theme.border;
+    stage.style.setProperty('--flavor-accent', theme.accent);
+    stage.style.setProperty('--flavor-pill-bg', theme.pillBg);
+    stage.dataset.activeFlavor = active.id;
+
+    stage.innerHTML = `
+      <div class="cuchareable-stage-top">
+        <div>
+          <span class="flavor-eyebrow" style="color:${theme.accent};">🥄 Cuchareables · Elige tu sabor</span>
+          <h2 class="cuchareable-stage-heading" style="color:${theme.accent};">Toca un sabor para explorar</h2>
+        </div>
+        <div class="flavor-nav-arrows">
+          <button type="button" class="flavor-arrow-btn" id="flavorPrevBtn" aria-label="Sabor anterior">‹</button>
+          <button type="button" class="flavor-arrow-btn" id="flavorNextBtn" aria-label="Siguiente sabor">›</button>
+        </div>
+      </div>
+
+      <div class="flavor-pills" role="tablist" aria-label="Sabores de cuchareable">
+        ${cuchareables.map((item, idx) => {
+          const isCurrent = idx === selectedFlavorIdx;
+          const t = item.flavorTheme || theme;
+          return `
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${isCurrent}"
+              class="flavor-pill ${isCurrent ? 'is-active' : ''}"
+              data-flavor-idx="${idx}"
+              style="${isCurrent ? `background:${t.accent}; border-color:${t.accent}; color:#FFFFFF;` : ''}"
+            >
+              <span class="flavor-dot" style="background:${isCurrent ? '#FFFFFF' : t.dot};"></span>
+              ${escapeHtml(t.label)}
+            </button>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="cuchareable-stage-grid flavor-swap-anim">
+        <div class="cuchareable-visual">
+          <img src="${active.image}" alt="${escapeAttr(active.name)}">
+          ${active.badge ? `<span class="flavor-photo-badge" style="background:${theme.accent};">${escapeHtml(active.badge)}</span>` : ''}
+        </div>
+
+        <div class="cuchareable-info">
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px;">
+            ${renderStockBadge(active)}
+            ${active.id === 'cuchareable-la-manaba' ? '<span class="allergen-chip" style="background:#FFFFFF;">🥃 Rompope · Sin tres leches</span>' : ''}
+          </div>
+          <h3 style="color:${theme.accent};">${escapeHtml(active.name)}</h3>
+          <p class="cuchareable-subtitle">${escapeHtml(active.subtitle)}</p>
+          <p class="cuchareable-desc">${escapeHtml(active.description)}</p>
+
+          ${active.allergenWarning ? `
+            <div class="allergen-danger-box" style="margin:10px 0;">${escapeHtml(active.allergenWarning)}</div>
+          ` : ''}
+
+          ${active.allergens?.length ? `
+            <div class="allergen-list" style="margin-bottom:14px;">
+              ${active.allergens.map((a) => `<span class="allergen-chip ${a.includes('Maní') || a.includes('Pistacho') ? 'allergen-chip--danger' : ''}" style="background:rgba(255,255,255,0.85);">${escapeHtml(a)}</span>`).join('')}
+            </div>
+          ` : ''}
+
+          <div class="cuchareable-cta-row">
+            <span class="cuchareable-price" style="color:${theme.accent};">${active.priceLabel}</span>
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="pickFlavorBtn"
+              style="background:${theme.accent}; box-shadow:0 8px 20px rgba(0,0,0,0.14);"
+              ${soldOut ? 'disabled' : ''}
+            >
+              ${soldOut ? 'Agotado por hoy' : '+ Elegir este sabor'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    stage.querySelectorAll('[data-flavor-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedFlavorIdx = Number(btn.dataset.flavorIdx);
+        updateStage();
+      });
     });
+    stage.querySelector('#flavorPrevBtn')?.addEventListener('click', () => {
+      selectedFlavorIdx = (selectedFlavorIdx - 1 + cuchareables.length) % cuchareables.length;
+      updateStage();
+    });
+    stage.querySelector('#flavorNextBtn')?.addEventListener('click', () => {
+      selectedFlavorIdx = (selectedFlavorIdx + 1) % cuchareables.length;
+      updateStage();
+    });
+    stage.querySelector('#pickFlavorBtn')?.addEventListener('click', () => {
+      openProductModal(active.id, callbacks);
+    });
+  };
+
+  updateStage();
 }
 
 function renderStockBadge(product) {
@@ -358,15 +480,15 @@ function renderProductCard(p) {
       data-product-id="${p.id}"
       role="button"
       tabindex="0"
-      aria-label="${p.comingSoon ? 'Ver detalles de' : 'Personalizar'} ${p.name}"
+      aria-label="${p.comingSoon ? 'Ver detalles de' : 'Personalizar'} ${escapeAttr(p.name)}"
     >
       <div class="product-media">
-        <img src="${p.image}" alt="${p.name}" loading="lazy">
-        ${p.badge ? `<span class="product-badge">${p.badge}</span>` : ''}
+        <img src="${p.image}" alt="${escapeAttr(p.name)}" loading="lazy">
+        ${p.badge ? `<span class="product-badge">${escapeHtml(p.badge)}</span>` : ''}
       </div>
       <div class="product-body">
-        <h3>${p.name}</h3>
-        <p>${p.subtitle}</p>
+        <h3>${escapeHtml(p.name)}</h3>
+        <p>${escapeHtml(p.subtitle)}</p>
         <div class="product-card-meta-row">
           ${renderStockBadge(p)}
           ${hasNutWarning ? '<span class="allergen-chip allergen-chip--danger">⚠️ Maní / Pistacho</span>' : ''}
@@ -382,7 +504,28 @@ function renderProductCard(p) {
   `;
 }
 
-// ---------- Split-View Product Customization Modal v2 ----------
+function openPhotoLightbox(src, title) {
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop" id="galLbBg">
+      <div class="modal-panel" style="text-align:center;">
+        <div class="modal-header">
+          <h3>${escapeHtml(title || 'Trabajo realizado')}</h3>
+          <button class="modal-close" id="galLbClose" aria-label="Cerrar">×</button>
+        </div>
+        <div class="modal-body">
+          <img class="lightbox-img" src="${src}" alt="${escapeAttr(title || 'Pastel Mishu-K')}">
+          <p style="margin:10px 0 0; font-size:0.84rem; color:var(--muted);">Foto de referencia de nuestro trabajo. Cada pastel se personaliza a tu gusto.</p>
+        </div>
+      </div>
+    </div>
+  `;
+  const close = () => { root.innerHTML = ''; };
+  root.querySelector('#galLbClose')?.addEventListener('click', close);
+  root.querySelector('#galLbBg')?.addEventListener('click', (e) => { if (e.target.id === 'galLbBg') close(); });
+}
+
+// ---------- Split-View Product Customization Modal v3 ----------
 export function openProductModal(productId, callbacks) {
   const settings = getSettings();
   const baseProduct = PRODUCTS.find((p) => p.id === productId);
@@ -518,7 +661,6 @@ export function openProductModal(productId, callbacks) {
                 </a>
               ` : ''}
 
-              <!-- Tamaños -->
               ${product.sizes?.length ? `
                 <div class="field-group">
                   <div class="field-label">
@@ -537,7 +679,6 @@ export function openProductModal(productId, callbacks) {
                 </div>
               ` : ''}
 
-              <!-- Opciones exclusivas de Pasteles -->
               ${isCake ? `
                 <div class="quote-whatsapp-box">
                   <span>¿Más de <strong>15 porciones</strong>, otro bizcocho o diseño muy elaborado?</span>
@@ -609,7 +750,6 @@ export function openProductModal(productId, callbacks) {
                 </div>
               ` : ''}
 
-              <!-- Extra option -->
               ${product.extraOptions ? `
                 <div class="field-group">
                   <label class="field-label" for="pmExtra">Preferencia / sabor</label>
@@ -619,7 +759,6 @@ export function openProductModal(productId, callbacks) {
                 </div>
               ` : ''}
 
-              <!-- Armador de caja (solo Mesas de Eventos) -->
               ${product.isBox && product.mixItems ? `
                 <div class="field-group">
                   <div class="field-label">
@@ -648,7 +787,6 @@ export function openProductModal(productId, callbacks) {
                 </div>
               ` : ''}
 
-              <!-- Dedicatoria -->
               ${product.allowDedication ? `
                 <div class="field-group">
                   <label class="field-label" for="pmDedication">
@@ -813,14 +951,14 @@ export function openProductModal(productId, callbacks) {
 
       close();
       callbacks.onCartUpdated();
-      callbacks.showToast(`💙 Agregado: ${qty}x ${product.name}`, 'success');
+      callbacks.showToast(`💙 Agregado: ${qty} ${product.name}`, 'success');
     });
   };
 
   render();
 }
 
-// ---------- Modal para enviar reseña (queda privada hasta aprobación de Mishito) ----------
+// ---------- Modal para enviar reseña (privada hasta aprobación de Mishu-K) ----------
 function openWriteReviewModal(callbacks) {
   let rating = 5;
   const root = document.getElementById('modalRoot');

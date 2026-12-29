@@ -3,6 +3,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_TEMPLATES,
   DEFAULT_STOCK,
+  SEED_CUSTOMERS,
   PRODUCTS,
   createSeedOrders,
   createSeedCelebrations,
@@ -10,7 +11,7 @@ import {
 } from './data.js';
 
 const KEYS = {
-  version: 'mishuk_version_v2',
+  version: 'mishuk_version_v3',
   orders: 'mishuk_orders_v1',
   settings: 'mishuk_settings_v1',
   customers: 'mishuk_customers_v1',
@@ -89,11 +90,11 @@ function writeJSON(key, value) {
 }
 
 export function initStore() {
-  const isFirstV2 = localStorage.getItem(KEYS.version) !== '2';
+  const isFirstV3 = localStorage.getItem(KEYS.version) !== '3';
 
   if (!localStorage.getItem(KEYS.settings)) {
     writeJSON(KEYS.settings, DEFAULT_SETTINGS);
-  } else if (isFirstV2) {
+  } else if (isFirstV3) {
     const prev = readJSON(KEYS.settings, {});
     writeJSON(KEYS.settings, {
       ...DEFAULT_SETTINGS,
@@ -112,12 +113,25 @@ export function initStore() {
     });
   }
 
+  // Asegurar clientes semilla (incluye cédula 1719154328 -> Michelle) sin pisar datos previos
+  const existingCustomers = readJSON(KEYS.customers, {});
+  let customersChanged = false;
+  Object.entries(SEED_CUSTOMERS).forEach(([key, profile]) => {
+    if (!existingCustomers[key]) {
+      existingCustomers[key] = { ...profile, updatedAt: new Date().toISOString() };
+      customersChanged = true;
+    }
+  });
+  if (customersChanged || !localStorage.getItem(KEYS.customers)) {
+    writeJSON(KEYS.customers, existingCustomers);
+  }
+
   if (!localStorage.getItem(KEYS.orders)) {
     const seed = createSeedOrders();
     writeJSON(KEYS.orders, seed);
     seed.forEach((o) => upsertCustomerFromOrder(o));
-  } else if (isFirstV2) {
-    // Mantener pedidos reales (!isDemo) y refrescar los de demo con estructura v2 (incluye mañana)
+  } else if (isFirstV3) {
+    // Mantener pedidos reales (!isDemo) y refrescar los de demo con estructura v3
     const realOrders = getOrders().filter((o) => !o.isDemo);
     const seed = createSeedOrders();
     writeJSON(KEYS.orders, [...realOrders, ...seed]);
@@ -128,7 +142,7 @@ export function initStore() {
     writeJSON(KEYS.celebrations, createSeedCelebrations());
   }
 
-  if (!localStorage.getItem(KEYS.stock) || isFirstV2) {
+  if (!localStorage.getItem(KEYS.stock) || isFirstV3) {
     const prevStock = readJSON(KEYS.stock, {});
     writeJSON(KEYS.stock, { ...DEFAULT_STOCK, ...prevStock });
   }
@@ -137,8 +151,8 @@ export function initStore() {
     writeJSON(KEYS.reviews, createSeedReviews());
   }
 
-  if (isFirstV2) {
-    localStorage.setItem(KEYS.version, '2');
+  if (isFirstV3) {
+    localStorage.setItem(KEYS.version, '3');
   }
 }
 
@@ -478,6 +492,20 @@ export function findCustomerByCedula(cedula) {
   if (clean.length < 6) return null;
   const all = getCustomers();
   return all[clean] || null;
+}
+
+export function findCustomerByIdentifier(query) {
+  const digits = String(query || '').replace(/\D/g, '');
+  if (digits.length < 6) return null;
+  const all = getCustomers();
+  if (all[digits]) return all[digits];
+  return Object.values(all).find((c) => {
+    const ced = normalizeCedula(c?.cedula);
+    const tel = normalizePhone(c?.whatsapp);
+    if (ced && ced === digits) return true;
+    if (tel && (tel === digits || (tel.length >= 8 && digits.length >= 8 && tel.slice(-8) === digits.slice(-8)))) return true;
+    return false;
+  }) || null;
 }
 
 export function getDirectorySummary() {
