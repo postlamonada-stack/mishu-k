@@ -296,6 +296,20 @@ export function decrementStockForItems(items) {
   return map;
 }
 
+export function restoreStockForItems(items) {
+  const map = getStockMap();
+  let changed = false;
+  (items || []).forEach((it) => {
+    const prod = PRODUCTS.find((p) => p.id === it.productId);
+    if (!prod || !prod.trackStock) return;
+    const current = Math.max(0, Number(map[it.productId] ?? prod.defaultStock ?? 0));
+    map[it.productId] = current + Math.max(0, Number(it.qty || 1));
+    changed = true;
+  });
+  if (changed) writeJSON(KEYS.stock, map);
+  return map;
+}
+
 export function getCartQtyForProduct(productId) {
   return getCart()
     .filter((i) => i.productId === productId)
@@ -371,12 +385,43 @@ export function saveCart(items) {
   return items;
 }
 
+function sameCartSignature(a, b) {
+  return (
+    a.productId === b.productId &&
+    (a.sizeLabel || '') === (b.sizeLabel || '') &&
+    (a.flavor || '') === (b.flavor || '') &&
+    (a.filling || '') === (b.filling || '') &&
+    (a.cakeColor || '') === (b.cakeColor || '') &&
+    (a.forWhom || '') === (b.forWhom || '') &&
+    (a.dedication || '') === (b.dedication || '') &&
+    (a.notes || '') === (b.notes || '') &&
+    (a.extra || '') === (b.extra || '') &&
+    (a.referencePhoto || '') === (b.referencePhoto || '') &&
+    JSON.stringify(a.mix || null) === JSON.stringify(b.mix || null)
+  );
+}
+
 export function addToCart(item) {
   const cart = getCart();
-  cart.push({
-    ...item,
-    cartId: `ci-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-  });
+  const stock = getProductStock(item.productId);
+  const existingQty = cart
+    .filter((i) => i.productId === item.productId)
+    .reduce((acc, i) => acc + Number(i.qty || 1), 0);
+  const addQty = Math.max(1, Number(item.qty || 1));
+  const allowedAdd = stock === null ? addQty : Math.max(0, stock - existingQty);
+  if (allowedAdd <= 0) return cart;
+
+  const finalAdd = Math.min(addQty, allowedAdd);
+  const matchIdx = cart.findIndex((i) => sameCartSignature(i, item));
+  if (matchIdx >= 0) {
+    cart[matchIdx].qty = Number(cart[matchIdx].qty || 1) + finalAdd;
+  } else {
+    cart.push({
+      ...item,
+      qty: finalAdd,
+      cartId: `ci-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    });
+  }
   return saveCart(cart);
 }
 
@@ -384,11 +429,14 @@ export function updateCartQty(index, delta) {
   const cart = getCart();
   if (!cart[index]) return cart;
   const item = cart[index];
-  const nextQty = Math.max(0, (item.qty || 1) + delta);
+  const nextQty = Math.max(0, Number(item.qty || 1) + delta);
   if (delta > 0) {
     const stock = getProductStock(item.productId);
-    if (stock !== null && nextQty > stock) {
-      return cart;
+    if (stock !== null) {
+      const totalInCart = cart.reduce((acc, i) => acc + (i.productId === item.productId ? Number(i.qty || 1) : 0), 0);
+      if (totalInCart + delta > stock) {
+        return cart;
+      }
     }
   }
   cart[index].qty = nextQty;
@@ -441,7 +489,7 @@ export function getCartTotals(settings = getSettings()) {
 
 export function formatMixSummary(mix) {
   if (!Array.isArray(mix) || !mix.length) return '';
-  return mix.filter((m) => Number(m.qty) > 0).map((m) => `${m.qty}x ${m.label}`).join(', ');
+  return mix.filter((m) => Number(m.qty) > 0).map((m) => `${m.qty} ${m.label}`).join(', ');
 }
 
 // ---------- Clientes (base por cédula para futuras cuentas, fidelidad y Top 10) ----------

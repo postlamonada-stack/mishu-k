@@ -4377,3 +4377,31 @@ main.app-main {
     padding: 7px 8px;
   }
 }
+
+
+/* ---------- v3.2: Navegación SVG uniforme & accesibilidad de teclado ---------- */
+.mb-btn .icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+}
+
+.nav-tab svg {
+  flex-shrink: 0;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--brand-500);
+  outline-offset: 2px;
+}
+
+.product-card:focus-visible,
+.cat-card:focus-visible,
+.postres-hub-card:focus-visible,
+.cake-gallery-card:focus-visible,
+.agenda-item:focus-visible,
+.size-option:focus-visible {
+  outline: 2.5px solid var(--brand-500);
+  outline-offset: 2px;
+}

@@ -24,6 +24,7 @@ import {
   getProductStock,
   setProductStock,
   adjustProductStock,
+  restoreStockForItems,
   getEffectiveProduct,
   isDateBlocked,
   getBlockedDateEntry,
@@ -356,7 +357,7 @@ function renderMiniOrderRow(o, settings, opts = {}) {
           <span class="agenda-item-stage">${escapeHtml(st.shortLabel)}</span>
         </div>
         <div class="agenda-item-actions">
-          <a class="agenda-wa-btn" href="${waQuick}" target="_blank" rel="noopener" title="Escribir por WhatsApp" aria-label="WhatsApp" onclick="event.stopPropagation();">${SVG_WA}</a>
+          <a class="agenda-wa-btn" href="${waQuick}" target="_blank" rel="noopener" title="Escribir por WhatsApp" aria-label="WhatsApp">${SVG_WA}</a>
           <span class="agenda-detail-link">Detalle ›</span>
         </div>
       </div>
@@ -365,6 +366,9 @@ function renderMiniOrderRow(o, settings, opts = {}) {
 }
 
 function bindMiniRowActions(scope, rootContainer, settings, callbacks) {
+  scope.querySelectorAll('.agenda-wa-btn').forEach((a) => {
+    a.addEventListener('click', (e) => e.stopPropagation());
+  });
   scope.querySelectorAll('[data-detail-order]').forEach((el) => {
     el.addEventListener('click', () => {
       const o = getOrders().find((x) => x.id === el.dataset.detailOrder);
@@ -463,12 +467,10 @@ function renderCalendarTab(body, rootContainer, allOrders, settings, callbacks) 
     if (isSelectedBlocked) {
       toggleBlockedDate(adminState.selectedCalDate);
       callbacks.showToast('🔓 Día desbloqueado y disponible nuevamente', 'success');
+      renderCalendarTab(body, rootContainer, getOrders(), getSettings(), callbacks);
     } else {
-      const reason = prompt('Motivo del bloqueo (ej: Feriado, descanso, agenda llena):', 'Día cerrado / Feriado') || 'Día cerrado / Feriado';
-      toggleBlockedDate(adminState.selectedCalDate, reason);
-      callbacks.showToast('🔒 Día bloqueado en el calendario de clientes', 'info');
+      openBlockDateModal(adminState.selectedCalDate, body, rootContainer, callbacks);
     }
-    renderCalendarTab(body, rootContainer, getOrders(), getSettings(), callbacks);
   });
 
   bindMiniRowActions(body, rootContainer, settings, callbacks);
@@ -807,7 +809,7 @@ function openOrderDetailModal(order, rootContainer, callbacks) {
       <div class="modal-backdrop" id="odBg">
         <div class="modal-panel modal-panel--lg" role="dialog" aria-modal="true">
           <div class="modal-header">
-            <h3>🧾 Pedido #${order.code} · ${escapeHtml(order.customer?.name || '')}</h3>
+            <h3>🧾 Pedido #${escapeHtml(order.code)} · ${escapeHtml(order.customer?.name || '')}</h3>
             <button class="modal-close" id="odClose" aria-label="Cerrar">×</button>
           </div>
           <div class="modal-body" style="display:flex; flex-direction:column; gap:16px;">
@@ -931,17 +933,45 @@ function openOrderDetailModal(order, rootContainer, callbacks) {
     root.querySelector('#odIcs')?.addEventListener('click', () => downloadOrderICS(order));
 
     root.querySelector('#odSave')?.addEventListener('click', () => {
+      const nextStatus = root.querySelector('#odStatus').value;
       const nextPay = root.querySelector('#odPay').value;
+      const totalNum = Number(order.total || 0);
+      let nextBalanceDue = Number(order.balanceDue || 0);
+      let nextDepositAmount = Number(order.depositAmount || 0);
+
+      if (nextPay === 'paid') {
+        nextBalanceDue = 0;
+        nextDepositAmount = totalNum;
+      } else if (nextPay === 'deposit') {
+        nextBalanceDue = order.paymentStatus === 'deposit' && Number(order.balanceDue || 0) > 0
+          ? Number(order.balanceDue)
+          : Number((totalNum * 0.5).toFixed(2));
+        nextDepositAmount = Number(Math.max(0, totalNum - nextBalanceDue).toFixed(2));
+      } else {
+        nextBalanceDue = totalNum;
+        nextDepositAmount = 0;
+      }
+
       updateOrder(order.id, {
         deliveryDate: root.querySelector('#odDate').value,
         timeSlot: root.querySelector('#odSlot').value.trim(),
-        status: root.querySelector('#odStatus').value,
+        status: nextStatus,
         paymentStatus: nextPay,
-        balanceDue: nextPay === 'paid' ? 0 : order.balanceDue,
+        depositAmount: nextDepositAmount,
+        balanceDue: nextBalanceDue,
         adminNotes: root.querySelector('#odAdminNotes').value.trim()
       });
+
+      const cancelledNow = order.status !== 'cancelled' && nextStatus === 'cancelled';
+      if (cancelledNow) {
+        restoreStockForItems(order.items);
+      }
+
       callbacks.onOrdersUpdated();
-      callbacks.showToast('✅ Cambios guardados', 'success');
+      callbacks.showToast(
+        cancelledNow ? 'Pedido cancelado y stock restaurado' : '✅ Cambios guardados',
+        cancelledNow ? 'info' : 'success'
+      );
       close();
       renderAdmin(rootContainer, callbacks);
     });
@@ -981,10 +1011,62 @@ function openLightbox(src, title) {
   document.body.appendChild(overlay);
 }
 
+function openBlockDateModal(ymd, body, rootContainer, callbacks) {
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop" id="bdBg">
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Bloquear día">
+        <div class="modal-header">
+          <h3>🔒 Bloquear ${escapeHtml(formatHumanDate(ymd, true))}</h3>
+          <button class="modal-close" id="bdClose" aria-label="Cerrar">×</button>
+        </div>
+        <form id="bdForm" class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+          <p style="margin:0; font-size:0.86rem; color:var(--muted);">
+            Los clientes verán este día como <strong>Cerrado</strong> en el calendario.
+          </p>
+          <div class="quick-chips">
+            <button type="button" class="mini-chip" data-bd-reason="Feriado">Feriado</button>
+            <button type="button" class="mini-chip" data-bd-reason="Descanso">Descanso</button>
+            <button type="button" class="mini-chip" data-bd-reason="Agenda llena">Agenda llena</button>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="bdReason">Motivo</label>
+            <input class="input" type="text" id="bdReason" value="Día cerrado / Feriado" placeholder="Ej: Feriado, descanso...">
+          </div>
+          <div style="display:flex; gap:8px; justify-content:flex-end;">
+            <button type="button" class="btn btn-ghost btn-sm" id="bdCancel">Cancelar</button>
+            <button type="submit" class="btn btn-danger btn-sm">Confirmar bloqueo</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+  const close = () => { root.innerHTML = ''; };
+  root.querySelector('#bdClose')?.addEventListener('click', close);
+  root.querySelector('#bdCancel')?.addEventListener('click', close);
+  root.querySelector('#bdBg')?.addEventListener('click', (e) => { if (e.target.id === 'bdBg') close(); });
+  root.querySelectorAll('[data-bd-reason]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const inp = root.querySelector('#bdReason');
+      if (inp) inp.value = chip.dataset.bdReason;
+    });
+  });
+  root.querySelector('#bdForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const reason = root.querySelector('#bdReason')?.value.trim() || 'Día cerrado / Feriado';
+    toggleBlockedDate(ymd, reason);
+    callbacks.showToast('🔒 Día bloqueado en el calendario de clientes', 'info');
+    close();
+    renderCalendarTab(body, rootContainer, getOrders(), getSettings(), callbacks);
+  });
+}
+
 // ---------- Modal Pedido Manual ----------
 function openManualOrderModal(rootContainer, callbacks) {
   const settings = getSettings();
   const root = document.getElementById('modalRoot');
+  const orderableProducts = PRODUCTS.filter((p) => !p.comingSoon).map((p) => getEffectiveProduct(p, settings));
+  const initialTotal = Number(orderableProducts[0]?.price || 37.00).toFixed(2);
 
   root.innerHTML = `
     <div class="modal-backdrop" id="moBg">
@@ -1022,7 +1104,7 @@ function openManualOrderModal(rootContainer, callbacks) {
             <div class="field-group">
               <label class="field-label" for="moSlot">Horario *</label>
               <select class="select" id="moSlot">
-                ${(settings.timeSlots || []).map((s) => `<option value="${s}">${s}</option>`).join('')}
+                ${(settings.timeSlots || []).map((s) => `<option value="${escapeAttr(s)}">${escapeHtml(s)}</option>`).join('')}
               </select>
             </div>
           </div>
@@ -1030,17 +1112,25 @@ function openManualOrderModal(rootContainer, callbacks) {
             <div class="field-group">
               <label class="field-label" for="moProd">Producto *</label>
               <select class="select" id="moProd">
-                ${PRODUCTS.filter((p) => !p.comingSoon).map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
+                ${orderableProducts.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
               </select>
             </div>
             <div class="field-group">
               <label class="field-label" for="moTotal">Total ($) *</label>
-              <input class="input" type="number" step="0.01" id="moTotal" value="37.00" required>
+              <input class="input" type="number" step="0.01" min="0" id="moTotal" value="${initialTotal}" required>
             </div>
           </div>
-          <div class="field-group">
-            <label class="field-label" for="moAddr">Dirección / sector El Coca *</label>
-            <input class="input" type="text" id="moAddr" required placeholder="Ej: Centro, Av. Napo">
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="moPayStatus">Estado del pago</label>
+              <select class="select" id="moPayStatus">
+                ${PAYMENT_STATUSES.map((p) => `<option value="${p.id}">${escapeHtml(p.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="moAddr">Dirección / sector *</label>
+              <input class="input" type="text" id="moAddr" required placeholder="Ej: Centro, Av. Napo">
+            </div>
           </div>
           <button class="btn btn-primary btn-block" type="submit">Guardar en mi agenda 💙</button>
         </form>
@@ -1052,19 +1142,31 @@ function openManualOrderModal(rootContainer, callbacks) {
   root.querySelector('#moClose')?.addEventListener('click', close);
   root.querySelector('#moBg')?.addEventListener('click', (e) => { if (e.target.id === 'moBg') close(); });
 
+  root.querySelector('#moProd')?.addEventListener('change', (e) => {
+    const prod = orderableProducts.find((p) => p.id === e.target.value);
+    const totalInput = root.querySelector('#moTotal');
+    if (prod && totalInput) {
+      totalInput.value = Number(prod.price || 0).toFixed(2);
+    }
+  });
+
   root.querySelector('#moForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const prod = PRODUCTS.find((p) => p.id === root.querySelector('#moProd').value) || PRODUCTS[0];
+    const prod = orderableProducts.find((p) => p.id === root.querySelector('#moProd').value) || orderableProducts[0];
     const total = Number(root.querySelector('#moTotal').value || prod.price);
+    const payStatus = root.querySelector('#moPayStatus').value || 'unpaid';
+    const depositAmount = payStatus === 'paid' ? total : payStatus === 'deposit' ? Number((total * 0.5).toFixed(2)) : 0;
+    const balanceDue = Number(Math.max(0, total - depositAmount).toFixed(2));
     saveOrder({
       status: 'confirmed',
-      paymentStatus: 'unpaid',
+      paymentStatus: payStatus,
       deliveryDate: root.querySelector('#moDate').value,
       timeSlot: root.querySelector('#moSlot').value,
       address: root.querySelector('#moAddr').value.trim(),
       sector: 'El Coca',
       forWhom: root.querySelector('#moForWhom').value.trim(),
-      balanceDue: total,
+      depositAmount,
+      balanceDue,
       customer: {
         cedula: root.querySelector('#moCedula').value.replace(/\D/g, ''),
         name: root.querySelector('#moName').value.trim(),

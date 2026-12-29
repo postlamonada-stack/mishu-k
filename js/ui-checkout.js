@@ -24,6 +24,7 @@ import {
 } from './store.js';
 import {
   buildCustomerOrderWhatsAppUrl,
+  formatNaturalOrderItems,
   downloadOrderICS,
   playMeowChime
 } from './notifications.js';
@@ -188,6 +189,11 @@ export function renderCheckout(container, callbacks) {
   const settings = getSettings();
   const cart = getCart();
 
+  // Si el usuario volvió al menú, agregó nuevos productos y entra a agendar, limpiar confirmación anterior
+  if (cart.length > 0 && checkoutState.lastOrder) {
+    checkoutState.lastOrder = null;
+  }
+
   if (checkoutState.lastOrder) {
     renderConfirmation(container, checkoutState.lastOrder, settings, callbacks);
     return;
@@ -248,7 +254,7 @@ export function renderCheckout(container, callbacks) {
       <div class="checkout-layout">
         <!-- Columna 1: Fecha, hora y domicilio -->
         <div class="page-card">
-          <div class="online-badge">🛵 100% Tienda Online · Entrega a domicilio en El Coca</div>
+          <div class="online-badge">🛵 Entrega a domicilio</div>
           <h2 style="margin:0 0 6px; font-family:var(--font-display);">1. Elige fecha y hora de entrega</h2>
           <p style="margin:0 0 14px; color:var(--muted); font-size:0.9rem;">
             ${meta.hasCake
@@ -423,7 +429,7 @@ export function renderCheckout(container, callbacks) {
                 return `
                   <div style="display:flex; justify-content:space-between; gap:8px; font-size:0.86rem; margin-bottom:6px;">
                     <span>
-                      <strong>${it.qty}x ${escapeHtml(it.name)}</strong>
+                      <strong>${escapeHtml(formatNaturalOrderItems([it]))}</strong>
                       ${it.forWhom ? `<br><small style="color:var(--brand-700);">🎂 Para: ${escapeHtml(it.forWhom)}</small>` : ''}
                       ${mx ? `<br><small style="color:var(--brand-600);">${escapeHtml(mx)}</small>` : ''}
                       ${it.dedication ? `<br><small style="color:var(--muted);">💌 "${escapeHtml(it.dedication)}"</small>` : ''}
@@ -646,10 +652,10 @@ function renderConfirmation(container, order, settings, callbacks) {
         <div class="meow-badge">🐱 ¡Miau! Mishu-K recibió tu pedido</div>
         <h2 style="margin:0; font-family:var(--font-display); font-size:1.75rem;">¡Pedido agendado con éxito!</h2>
         <p style="margin:6px 0 0; color:var(--muted);">¡Gracias por tu compra, disfrútalo! Envíalo por WhatsApp para que Mishu-K te confirme tu cupo.</p>
-        <div class="confirm-code">#${order.code}</div>
+        <div class="confirm-code">#${escapeHtml(order.code)}</div>
 
         <div class="confirm-summary">
-          <p style="margin:0 0 6px;"><strong>📅 Entrega:</strong> ${formatHumanDate(order.deliveryDate, true)} · ${order.exactTime ? `${order.timeSlot} (aprox. ${order.exactTime})` : order.timeSlot}</p>
+          <p style="margin:0 0 6px;"><strong>📅 Entrega:</strong> ${formatHumanDate(order.deliveryDate, true)} · ${escapeHtml(order.exactTime ? `${order.timeSlot} (aprox. ${order.exactTime})` : order.timeSlot)}</p>
           <p style="margin:0 0 6px;"><strong>🛵 Domicilio El Coca:</strong> ${escapeHtml(order.address)}, ${escapeHtml(order.sector)}</p>
           <p style="margin:0 0 6px;"><strong>👤 Cliente:</strong> ${escapeHtml(order.customer.name)} · Cédula ${escapeHtml(order.customer.cedula)}</p>
           ${order.forWhom ? `<p style="margin:0 0 6px;"><strong>🎂 ¿Para quién?:</strong> ${escapeHtml(order.forWhom)}</p>` : ''}
@@ -657,7 +663,7 @@ function renderConfirmation(container, order, settings, callbacks) {
           <hr style="border:0; border-top:1px dashed var(--border-strong); margin:10px 0;">
           ${order.items.map((i) => {
             const mx = formatMixSummary(i.mix);
-            return `<p style="margin:0 0 4px;">• <strong>${i.qty}x ${escapeHtml(i.name)}</strong> (${formatCurrency(i.unitPrice * i.qty)})${mx ? ` — <em>${escapeHtml(mx)}</em>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</p>`;
+            return `<p style="margin:0 0 4px;">• <strong>${escapeHtml(formatNaturalOrderItems([i]))}</strong> (${formatCurrency(i.unitPrice * i.qty)})${mx ? ` — <em>${escapeHtml(mx)}</em>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</p>`;
           }).join('')}
           <p style="margin:10px 0 0; font-family:var(--font-display); font-size:1.08rem; color:var(--brand-700);">
             Total: ${formatCurrency(order.total)}

@@ -165,7 +165,7 @@ export function formatItemsText(items) {
         item.dedication ? `Dedicatoria: "${item.dedication}"` : '',
         item.notes ? `Nota: ${item.notes}` : ''
       ].filter(Boolean).join(' · ');
-      return `• ${item.qty}x ${item.name} (${formatCurrency(item.unitPrice * item.qty)})${details ? `\n  ${details}` : ''}`;
+      return `• ${formatNaturalOrderItems([item])} (${formatCurrency(item.unitPrice * item.qty)})${details ? `\n  ${details}` : ''}`;
     })
     .join('\n');
 }

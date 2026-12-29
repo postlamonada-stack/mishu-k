@@ -20,6 +20,7 @@ import {
 import {
   downloadOrderICS,
   downloadCelebrationICS,
+  formatNaturalOrderItems,
   buildCustomerOrderWhatsAppUrl,
   buildCelebrationShareWhatsAppUrl
 } from './notifications.js';
@@ -273,9 +274,9 @@ function renderLookupOrderCard(o, settings) {
     <article class="order-card">
       <div class="order-card-top">
         <div>
-          <span class="order-code">#${o.code}</span>
+          <span class="order-code">#${escapeHtml(o.code)}</span>
           <div style="font-size:0.84rem; color:var(--muted); font-weight:600;">
-            ${formatHumanDate(o.deliveryDate, true)} · ${o.timeSlot}
+            ${formatHumanDate(o.deliveryDate, true)} · ${escapeHtml(o.timeSlot)}
           </div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -296,7 +297,7 @@ function renderLookupOrderCard(o, settings) {
       <div style="font-size:0.86rem; margin-bottom:10px;">
         ${(o.items || []).map((i) => {
           const mx = formatMixSummary(i.mix);
-          return `<div style="margin-bottom:4px;">• <strong>${i.qty} ${escapeHtml(i.name)}</strong>${mx ? ` <span style="color:var(--brand-600);">(${escapeHtml(mx)})</span>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</div>`;
+          return `<div style="margin-bottom:4px;">• <strong>${escapeHtml(formatNaturalOrderItems([i]))}</strong>${mx ? ` <span style="color:var(--brand-600);">(${escapeHtml(mx)})</span>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</div>`;
         }).join('')}
         <div style="margin-top:8px; color:var(--muted);">
           🛵 Domicilio: ${escapeHtml(o.address || '')}${o.sector ? `, ${escapeHtml(o.sector)}` : ''} · <strong>Total: ${formatCurrency(o.total)}</strong>

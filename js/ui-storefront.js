@@ -306,6 +306,9 @@ function renderPostresPage(container, cat, settings, callbacks) {
   // PASO 1: Elegir tipo de postre (Cuchareables vs Postres por porción)
   if (postresSubView === 'hub') {
     const minCuch = cuchareables[0]?.priceLabel || '$3.50';
+    const minPorcion = otherDesserts.length
+      ? Math.min(...otherDesserts.map((p) => Number(p.price || 0)))
+      : 3.75;
     container.innerHTML = `
       <div class="container">
         <div class="subpage-header">
@@ -343,7 +346,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
               <h2>🍮 Postres por porción</h2>
               <p>Tarta Vasca, Cheesecake Frutos Rojos, Tartaleta de Fresa y Vasitos.</p>
               <div class="postres-hub-footer">
-                <span class="price-tag">Desde $3.75</span>
+                <span class="price-tag">Desde ${formatCurrency(minPorcion)}</span>
                 <span class="postres-hub-cta">Ver postres →</span>
               </div>
             </div>

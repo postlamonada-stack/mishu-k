@@ -141,6 +141,34 @@ function bindGlobalChrome() {
 
   document.getElementById('installAppBtn')?.addEventListener('click', triggerInstall);
   document.getElementById('footerInstallBtn')?.addEventListener('click', triggerInstall);
+
+  // Accesibilidad global: Escape cierra modales/lightboxes y Enter/Espacio activa role="button"/"radio"
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const topOverlay = document.querySelector('body > .modal-backdrop');
+      if (topOverlay) {
+        topOverlay.remove();
+        return;
+      }
+      const modalRoot = document.getElementById('modalRoot');
+      if (modalRoot && modalRoot.innerHTML.trim()) {
+        modalRoot.innerHTML = '';
+      }
+      return;
+    }
+
+    if (e.key === 'Enter' || e.key === ' ') {
+      const active = document.activeElement;
+      if (!active) return;
+      const tag = active.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A') return;
+      const role = active.getAttribute('role');
+      if (role === 'button' || role === 'radio') {
+        e.preventDefault();
+        active.click();
+      }
+    }
+  });
 }
 
 async function triggerInstall() {
