@@ -71,11 +71,11 @@ export const CAKE_GALLERY = [
   }
 ];
 
-// Perfiles semilla (incluye cédula real de prueba de Michelle)
+// Perfiles semilla (incluye cédula real de prueba de Mishel)
 export const SEED_CUSTOMERS = {
   '1719154328': {
     cedula: '1719154328',
-    name: 'Michelle',
+    name: 'Mishel',
     whatsapp: '0981147393',
     email: '',
     address: '',

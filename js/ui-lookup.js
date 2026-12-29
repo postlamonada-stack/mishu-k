@@ -1,9 +1,13 @@
-// Vista "Mis Pedidos" v3: vista previa de Tarjeta de Fidelidad, saludo personalizado (ej. Michelle 1719154328) y botones sin jerga .ics
+// Vista "Mis Pedidos" v3.4: Tarjeta de Fidelidad, saludo personalizado (ej. Mishel 1719154328), simulador de pedido de prueba y línea de tiempo interactiva
 import { ORDER_STATUSES, PAYMENT_STATUSES, CELEBRATION_TYPES } from './data.js';
 import {
   getSettings,
   getOrders,
+  saveOrder,
   updateOrder,
+  deleteOrder,
+  addDaysYMD,
+  todayYMD,
   compressImageFile,
   findOrdersByIdentifier,
   findCustomerByIdentifier,
@@ -21,6 +25,8 @@ import {
   downloadOrderICS,
   downloadCelebrationICS,
   formatNaturalOrderItems,
+  showOrderSuccessAnimation,
+  playGentleChime,
   buildCustomerOrderWhatsAppUrl,
   buildCelebrationShareWhatsAppUrl
 } from './notifications.js';
@@ -28,8 +34,83 @@ import { escapeHtml, escapeAttr } from './ui-storefront.js';
 
 let lookupQuery = '';
 
+const TIMELINE_STEPS = [
+  { id: 'pending', label: 'Pedido recibido', desc: 'Recibimos tu solicitud en Mishu-K' },
+  { id: 'confirmed', label: 'Agendado', desc: 'Fecha y cupo confirmados' },
+  { id: 'preparing', label: 'En preparación', desc: 'Horneando y decorando con cariño' },
+  { id: 'ready', label: 'En camino', desc: 'Tu pedido salió hacia tu domicilio' },
+  { id: 'delivered', label: 'Entregado', desc: '¡Gracias por tu compra, disfrútalo!' }
+];
+
+const STATUS_INDEX_MAP = Object.fromEntries(TIMELINE_STEPS.map((s, i) => [s.id, i]));
+
 export function setLookupQuery(q) {
   lookupQuery = String(q || '').trim();
+}
+
+function createFakeDemoOrder(currentQuery, matchedCustomer) {
+  const cedula = matchedCustomer?.cedula || (/^\d{6,}$/.test(currentQuery.replace(/\D/g, '')) ? currentQuery.replace(/\D/g, '') : '1719154328');
+  const name = matchedCustomer?.name || (cedula === '1719154328' ? 'Mishel' : 'Cliente de Prueba');
+  const whatsapp = matchedCustomer?.whatsapp || '0981147393';
+  const tomorrow = addDaysYMD(todayYMD(), 1);
+
+  return saveOrder({
+    isDemo: true,
+    status: 'pending',
+    paymentStatus: 'deposit',
+    deliveryDate: tomorrow,
+    timeSlot: '10:00 - 12:00',
+    exactTime: '11:00',
+    isSpecialDay: false,
+    orderKind: 'cake',
+    deliveryMode: 'delivery',
+    address: 'Av. 9 de Octubre y Napo',
+    sector: 'Centro',
+    reference: 'Casa celeste frente al parque',
+    forWhom: 'Celebración de prueba',
+    depositorName: name,
+    depositAmount: 23.00,
+    balanceDue: 23.00,
+    customer: {
+      cedula,
+      name,
+      whatsapp,
+      email: matchedCustomer?.email || ''
+    },
+    items: [
+      {
+        productId: 'pastel-personalizado',
+        name: 'Pastel Personalizado',
+        image: './assets/pastel-coquette.jpg',
+        sizeLabel: '8 a 10 porciones',
+        unitPrice: 37.00,
+        qty: 1,
+        flavor: 'Chocolate',
+        filling: 'Ganache de chocolate',
+        cakeColor: 'Celeste pastel con lazos',
+        forWhom: 'Celebración de prueba',
+        dedication: '¡Feliz Cumpleaños! 💙',
+        notes: '',
+        mix: null
+      },
+      {
+        productId: 'cuchareable-franui',
+        name: 'Cuchareable Franui',
+        image: './assets/cuchareable-fresas.jpg',
+        sizeLabel: 'Unidad individual',
+        unitPrice: 3.50,
+        qty: 2,
+        dedication: '',
+        notes: '',
+        mix: null
+      }
+    ],
+    subtotal: 44.00,
+    deliveryFee: 2.00,
+    total: 46.00,
+    notes: 'Pedido simulado para probar animación y línea de tiempo.',
+    adminNotes: ''
+  });
 }
 
 export function renderLookup(container, callbacks) {
@@ -55,7 +136,7 @@ export function renderLookup(container, callbacks) {
         <div class="online-badge" style="background:#FFFFFF;">🔒 Espacio privado · Solo ves tus propios pedidos</div>
         <h2>Mi Perfil, Fidelidad y Fechas Especiales</h2>
         <p style="margin:0; color:#2B4C63; max-width:680px;">
-          Ingresa tu cédula o WhatsApp para consultar tus pedidos, subir el comprobante del saldo restante y ver tus sellos de fidelidad.
+          Ingresa tu cédula o WhatsApp para consultar tus pedidos, seguir el estado en línea de tiempo y ver tus sellos de fidelidad.
         </p>
 
         <form class="lookup-search-row" id="lookupForm">
@@ -73,7 +154,7 @@ export function renderLookup(container, callbacks) {
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px;">
             <span style="font-size:0.78rem; font-weight:700; color:var(--muted);">Prueba rápida:</span>
             ${sampleCedulas.map((c) => `
-              <button type="button" class="mini-chip" data-sample-ced="${escapeAttr(c)}">${escapeHtml(c)}${c === '1719154328' ? ' (Michelle)' : ''}</button>
+              <button type="button" class="mini-chip" data-sample-ced="${escapeAttr(c)}">${escapeHtml(c)}${c === '1719154328' ? ' (Mishel)' : ''}</button>
             `).join('')}
           </div>
         ` : ''}
@@ -84,8 +165,8 @@ export function renderLookup(container, callbacks) {
           <div>
             <h3>¡Hola ${escapeHtml(firstName)}! ¿Cómo estás? 💙</h3>
             <p>${orders.length > 0
-              ? `Aquí tienes el estado de tus ${orders.length} ${orders.length === 1 ? 'pedido' : 'pedidos'} y tu tarjeta de fidelidad.`
-              : 'Qué alegría verte por aquí. Todavía puedes explorar nuestros pasteles personalizados y postres frescos.'}</p>
+              ? `Aquí tienes el estado en línea de tiempo de tus ${orders.length} ${orders.length === 1 ? 'pedido' : 'pedidos'} y tu tarjeta de fidelidad.`
+              : 'Qué alegría verte por aquí. Explora nuestros postres o prueba simular un pedido para ver la animación y línea de tiempo.'}</p>
           </div>
           ${lookupQuery ? `<button class="btn btn-ghost btn-sm" id="clearLookupBtn">Cambiar cédula</button>` : ''}
         </section>
@@ -102,6 +183,7 @@ export function renderLookup(container, callbacks) {
               <h2>🧁 Mis Pedidos Agendados</h2>
               <p>${lookupQuery ? `Resultados para "${escapeHtml(lookupQuery)}"` : 'Ingresa tu cédula o WhatsApp arriba para ver tu estado en vivo'}</p>
             </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderHeaderBtn">✨ Pedido de prueba</button>
           </div>
 
           ${!lookupQuery ? `
@@ -109,20 +191,27 @@ export function renderLookup(container, callbacks) {
               <div class="emoji">🔎</div>
               <h4>Busca con tu cédula o WhatsApp</h4>
               <p>Por privacidad, cada cliente solo puede ver sus propios pedidos y sus sellos de fidelidad.</p>
+              <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderEmptyBtn">✨ Simular pedido de prueba</button>
             </div>
           ` : orders.length ? orders.map((o) => renderLookupOrderCard(o, settings)).join('') : matchedCustomer ? `
             <div class="empty-state">
               <div class="emoji">🧁</div>
               <h4>No tienes ningún pedido por el momento</h4>
-              <p>¡Cuando quieras agendar un pastel personalizado o unos cuchareables, aquí aparecerá tu seguimiento en vivo!</p>
-              <button class="btn btn-primary btn-sm" id="exploreFromEmptyOrders">Explorar postres y pasteles</button>
+              <p>¡Cuando quieras agendar un pastel personalizado o unos cuchareables, aquí verás tu seguimiento en línea de tiempo!</p>
+              <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;">
+                <button class="btn btn-primary btn-sm" id="exploreFromEmptyOrders">Explorar postres y pasteles</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderEmptyBtn">✨ Simular pedido de prueba</button>
+              </div>
             </div>
           ` : `
             <div class="empty-state">
               <div class="emoji">📦</div>
               <h4>No encontramos pedidos con "${escapeHtml(lookupQuery)}"</h4>
               <p>Verifica tu número de cédula, WhatsApp o código <strong>MK-XXXX</strong>.</p>
-              <button class="btn btn-secondary btn-sm" id="exploreFromEmptyOrders">Ver el menú</button>
+              <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;">
+                <button class="btn btn-secondary btn-sm" id="exploreFromEmptyOrders">Ver el menú</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="createFakeOrderEmptyBtn">✨ Simular pedido de prueba</button>
+              </div>
             </div>
           `}
         </section>
@@ -153,6 +242,17 @@ export function renderLookup(container, callbacks) {
     </div>
   `;
 
+  const triggerFakeOrder = () => {
+    const fake = createFakeDemoOrder(lookupQuery, matchedCustomer);
+    lookupQuery = fake.customer.cedula;
+    callbacks.onOrdersUpdated();
+    renderLookup(container, callbacks);
+    showOrderSuccessAnimation(fake.code);
+  };
+
+  container.querySelector('#createFakeOrderHeaderBtn')?.addEventListener('click', triggerFakeOrder);
+  container.querySelector('#createFakeOrderEmptyBtn')?.addEventListener('click', triggerFakeOrder);
+
   container.querySelector('#lookupForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     lookupQuery = container.querySelector('#lookupInput').value.trim();
@@ -171,6 +271,32 @@ export function renderLookup(container, callbacks) {
   container.querySelectorAll('[data-sample-ced]').forEach((btn) => {
     btn.addEventListener('click', () => {
       lookupQuery = btn.dataset.sampleCed;
+      renderLookup(container, callbacks);
+    });
+  });
+
+  // Simular avance en la línea de tiempo para pedidos de prueba
+  container.querySelectorAll('[data-demo-advance]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const orderId = btn.dataset.demoAdvance;
+      const ord = orders.find((x) => x.id === orderId);
+      if (!ord) return;
+      const curIdx = STATUS_INDEX_MAP[ord.status] ?? 0;
+      const nextIdx = (curIdx + 1) % TIMELINE_STEPS.length;
+      const nextStep = TIMELINE_STEPS[nextIdx];
+      updateOrder(orderId, { status: nextStep.id });
+      playGentleChime();
+      callbacks.onOrdersUpdated();
+      callbacks.showToast(`Estado simulado: ${nextStep.label}`, 'success');
+      renderLookup(container, callbacks);
+    });
+  });
+
+  container.querySelectorAll('[data-demo-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      deleteOrder(btn.dataset.demoDelete);
+      callbacks.onOrdersUpdated();
+      callbacks.showToast('Pedido de prueba eliminado', 'info');
       renderLookup(container, callbacks);
     });
   });
@@ -263,18 +389,48 @@ function renderLoyaltyCard(loyalty, { isPreview = false } = {}) {
   `;
 }
 
+function renderOrderTimeline(status) {
+  const curIdx = STATUS_INDEX_MAP[status] ?? 0;
+  return `
+    <ol class="order-timeline" aria-label="Estado del pedido en línea de tiempo">
+      ${TIMELINE_STEPS.map((step, idx) => {
+        const isDone = idx < curIdx || (curIdx === TIMELINE_STEPS.length - 1 && idx === curIdx);
+        const isCurrent = idx === curIdx && curIdx < TIMELINE_STEPS.length - 1;
+        const cls = isDone ? 'is-done' : isCurrent ? 'is-current' : 'is-upcoming';
+        return `
+          <li class="timeline-step ${cls}">
+            <div class="timeline-rail">
+              <span class="timeline-node" aria-hidden="true">
+                ${isDone
+                  ? '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+                  : isCurrent ? '<span class="timeline-pulse-dot"></span>' : ''}
+              </span>
+              ${idx < TIMELINE_STEPS.length - 1 ? '<span class="timeline-line"></span>' : ''}
+            </div>
+            <div class="timeline-content">
+              <strong>${escapeHtml(step.label)}</strong>
+              ${(isCurrent || (idx === curIdx && isDone)) ? `<small>${escapeHtml(step.desc)}</small>` : ''}
+            </div>
+          </li>
+        `;
+      }).join('')}
+    </ol>
+  `;
+}
+
 function renderLookupOrderCard(o, settings) {
   const st = ORDER_STATUSES.find((s) => s.id === o.status) || ORDER_STATUSES[0];
   const pay = PAYMENT_STATUSES.find((p) => p.id === o.paymentStatus) || PAYMENT_STATUSES[0];
   const waUrl = buildCustomerOrderWhatsAppUrl(o, settings);
-  const stepNum = st.step || 0;
   const needsBalance = Number(o.balanceDue || 0) > 0 && !o.paymentReceipt2 && o.status !== 'cancelled';
+  const isFinished = o.status === 'delivered';
 
   return `
     <article class="order-card">
       <div class="order-card-top">
         <div>
           <span class="order-code">#${escapeHtml(o.code)}</span>
+          ${o.isDemo ? '<span class="preview-chip">Prueba</span>' : ''}
           <div style="font-size:0.84rem; color:var(--muted); font-weight:600;">
             ${formatHumanDate(o.deliveryDate, true)} · ${escapeHtml(o.timeSlot)}
           </div>
@@ -285,12 +441,14 @@ function renderLookupOrderCard(o, settings) {
         </div>
       </div>
 
-      ${o.status !== 'cancelled' ? `
-        <div class="progress-track">
-          <div class="progress-step ${stepNum >= 1 ? 'is-active' : ''}"><div class="progress-bar-seg"></div>Recibido</div>
-          <div class="progress-step ${stepNum >= 2 ? 'is-active' : ''}"><div class="progress-bar-seg"></div>Agendado</div>
-          <div class="progress-step ${stepNum >= 3 ? 'is-active' : ''}"><div class="progress-bar-seg"></div>Preparando</div>
-          <div class="progress-step ${stepNum >= 4 ? 'is-active' : ''}"><div class="progress-bar-seg"></div>Entregado</div>
+      ${o.status !== 'cancelled' ? renderOrderTimeline(o.status) : ''}
+
+      ${o.isDemo && o.status !== 'cancelled' ? `
+        <div class="demo-timeline-bar">
+          <button type="button" class="btn btn-secondary btn-sm" data-demo-advance="${o.id}">
+            ${isFinished ? '↺ Reiniciar demo' : '▶ Simular siguiente estado'}
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-demo-delete="${o.id}">Quitar prueba</button>
         </div>
       ` : ''}
 

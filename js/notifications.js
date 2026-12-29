@@ -121,6 +121,61 @@ export function playMeowChime() {
   }
 }
 
+// Animación festiva de "¡Pedido realizado!" con gatito oficial Mishu-K y confeti celeste
+export function showOrderSuccessAnimation(orderCode, onDone) {
+  playMeowChime();
+  const prev = document.getElementById('orderSuccessOverlay');
+  if (prev) prev.remove();
+
+  const colors = ['#3E82AA', '#7CC6E8', '#F7C948', '#F497B6', '#26B170', '#B3E3F7'];
+  const pieces = Array.from({ length: 16 }, (_, i) => {
+    const left = 6 + ((i * 6.1) % 88);
+    const delay = (i % 5) * 0.08;
+    const dur = 1.45 + (i % 4) * 0.22;
+    const rot = (i % 2 === 0 ? 1 : -1) * (140 + (i * 23) % 180);
+    const color = colors[i % colors.length];
+    return `<span class="confetti-piece" style="left:${left}%; background:${color}; animation-delay:${delay}s; animation-duration:${dur}s; --cf-rot:${rot}deg;"></span>`;
+  }).join('');
+
+  const overlay = document.createElement('div');
+  overlay.id = 'orderSuccessOverlay';
+  overlay.className = 'order-success-overlay';
+  overlay.setAttribute('role', 'status');
+  overlay.setAttribute('aria-live', 'polite');
+  const safeCode = String(orderCode || '').replace(/[<>&"]/g, '');
+  overlay.innerHTML = `
+    <div class="confetti-layer" aria-hidden="true">${pieces}</div>
+    <div class="order-success-card">
+      <div class="success-cat-wrap">
+        <img src="./assets/mishuk-cat-loader.png" alt="Gatito Mishu-K celebrando tu pedido">
+        <span class="success-check-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+        </span>
+      </div>
+      <h3>¡Pedido realizado!</h3>
+      <p>¡Miau! Tu pedido <strong>#${safeCode}</strong> quedó registrado 💙</p>
+      <small>Toca para continuar</small>
+    </div>
+  `;
+
+  let closed = false;
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    overlay.classList.add('is-leaving');
+    setTimeout(() => {
+      overlay.remove();
+      if (typeof onDone === 'function') onDone();
+    }, 280);
+  };
+
+  overlay.addEventListener('click', finish);
+  document.body.appendChild(overlay);
+  setTimeout(finish, 2100);
+}
+
 export function formatNaturalOrderItems(items) {
   if (!Array.isArray(items) || !items.length) return 'pedido Mishu-K';
   const parts = items.map((item) => {

@@ -113,12 +113,15 @@ export function initStore() {
     });
   }
 
-  // Asegurar clientes semilla (incluye cédula 1719154328 -> Michelle) sin pisar datos previos
+  // Asegurar clientes semilla (incluye cédula 1719154328 -> Mishel) y corregir ortografía previa
   const existingCustomers = readJSON(KEYS.customers, {});
   let customersChanged = false;
   Object.entries(SEED_CUSTOMERS).forEach(([key, profile]) => {
     if (!existingCustomers[key]) {
       existingCustomers[key] = { ...profile, updatedAt: new Date().toISOString() };
+      customersChanged = true;
+    } else if (key === '1719154328' && existingCustomers[key].name === 'Michelle') {
+      existingCustomers[key] = { ...existingCustomers[key], name: 'Mishel', updatedAt: new Date().toISOString() };
       customersChanged = true;
     }
   });

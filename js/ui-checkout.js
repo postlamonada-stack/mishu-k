@@ -26,7 +26,7 @@ import {
   buildCustomerOrderWhatsAppUrl,
   formatNaturalOrderItems,
   downloadOrderICS,
-  playMeowChime
+  showOrderSuccessAnimation
 } from './notifications.js';
 import { escapeHtml, escapeAttr } from './ui-storefront.js';
 
@@ -50,6 +50,7 @@ let checkoutState = {
   celTitle: '',
   celDaysBefore: 7,
   celAutoFilledFor: '',
+  isDemoOrder: false,
   lastOrder: null
 };
 
@@ -330,7 +331,10 @@ export function renderCheckout(container, callbacks) {
 
         <!-- Columna 2: Datos, abono 50% + comprobante, resumen -->
         <div class="page-card">
-          <div class="online-badge" style="background: var(--mint-bg); color: var(--mint);">✨ Sin registro ni contraseñas</div>
+          <div class="demo-fill-row">
+            <div class="online-badge" style="background: var(--mint-bg); color: var(--mint); margin-bottom:0;">✨ Sin registro ni contraseñas</div>
+            <button type="button" class="btn btn-secondary btn-sm" id="fillDemoCheckoutBtn">✨ Llenar datos de prueba</button>
+          </div>
           <h2 style="margin:0 0 6px; font-family:var(--font-display);">2. Tus datos y comprobante</h2>
           <p style="margin:0 0 14px; color:var(--muted); font-size:0.9rem;">
             Si ya pediste antes, al escribir tu cédula autocompletamos tus datos.
@@ -465,6 +469,19 @@ export function renderCheckout(container, callbacks) {
   // Event listeners
   container.querySelector('#backToMenuBtn')?.addEventListener('click', () => callbacks.navigate('cart'));
 
+  container.querySelector('#fillDemoCheckoutBtn')?.addEventListener('click', () => {
+    checkoutState.sector = 'Centro';
+    checkoutState.address = 'Av. 9 de Octubre y Napo';
+    checkoutState.reference = 'Casa celeste frente al parque';
+    checkoutState.cedula = '1719154328';
+    checkoutState.name = 'Mishel';
+    checkoutState.whatsapp = '0981147393';
+    checkoutState.depositorName = 'Mishel';
+    checkoutState.isDemoOrder = true;
+    callbacks.showToast('✨ Datos de prueba cargados (Mishel)', 'info');
+    renderCheckout(container, callbacks);
+  });
+
   container.querySelector('#calPrev')?.addEventListener('click', () => {
     checkoutState.calMonth -= 1;
     if (checkoutState.calMonth < 0) { checkoutState.calMonth = 11; checkoutState.calYear -= 1; }
@@ -581,6 +598,7 @@ export function renderCheckout(container, callbacks) {
 
     const firstRefPhoto = cart.find((i) => i.referencePhoto)?.referencePhoto || '';
     const saved = saveOrder({
+      isDemo: Boolean(checkoutState.isDemoOrder),
       deliveryDate: checkoutState.deliveryDate,
       timeSlot: checkoutState.timeSlot,
       exactTime: checkoutState.exactTime,
@@ -633,13 +651,13 @@ export function renderCheckout(container, callbacks) {
     clearCart();
     checkoutState.paymentReceipt1 = '';
     checkoutState.celAutoFilledFor = '';
+    checkoutState.isDemoOrder = false;
     checkoutState.lastOrder = saved;
     callbacks.onCartUpdated();
     callbacks.onOrdersUpdated();
-    playMeowChime();
-    callbacks.showToast(`🐱 ¡Miau! Pedido #${saved.code} agendado con éxito`, 'success');
     renderCheckout(container, callbacks);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    showOrderSuccessAnimation(saved.code);
   });
 }
 
@@ -653,6 +671,14 @@ function renderConfirmation(container, order, settings, callbacks) {
         <h2 style="margin:0; font-family:var(--font-display); font-size:1.75rem;">¡Pedido agendado con éxito!</h2>
         <p style="margin:6px 0 0; color:var(--muted);">¡Gracias por tu compra, disfrútalo! Envíalo por WhatsApp para que Mishu-K te confirme tu cupo.</p>
         <div class="confirm-code">#${escapeHtml(order.code)}</div>
+
+        <div class="confirm-mini-timeline" aria-label="Progreso del pedido">
+          <div class="confirm-tl-item is-active"><span class="confirm-tl-dot"></span><span>Recibido</span></div>
+          <div class="confirm-tl-item"><span class="confirm-tl-dot"></span><span>Agendado</span></div>
+          <div class="confirm-tl-item"><span class="confirm-tl-dot"></span><span>Preparando</span></div>
+          <div class="confirm-tl-item"><span class="confirm-tl-dot"></span><span>En camino</span></div>
+          <div class="confirm-tl-item"><span class="confirm-tl-dot"></span><span>Entregado</span></div>
+        </div>
 
         <div class="confirm-summary">
           <p style="margin:0 0 6px;"><strong>📅 Entrega:</strong> ${formatHumanDate(order.deliveryDate, true)} · ${escapeHtml(order.exactTime ? `${order.timeSlot} (aprox. ${order.exactTime})` : order.timeSlot)}</p>
@@ -672,6 +698,9 @@ function renderConfirmation(container, order, settings, callbacks) {
         </div>
 
         <div class="confirm-actions">
+          <button class="btn btn-primary btn-block" id="goLookupAfterBtn">
+            Ver estado en línea de tiempo →
+          </button>
           <a class="btn btn-whatsapp btn-lg btn-block" href="${waUrl}" target="_blank" rel="noopener">
             📲 Enviar pedido por WhatsApp a Mishu-K
           </a>
@@ -679,7 +708,6 @@ function renderConfirmation(container, order, settings, callbacks) {
             📅 Guardar alarma en mi calendario
           </button>
           <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
-            <button class="btn btn-ghost" style="flex:1;" id="goLookupAfterBtn">Ver en Mis Pedidos</button>
             <button class="btn btn-ghost" style="flex:1;" id="newOrderAfterBtn">Seguir viendo el menú</button>
           </div>
         </div>
