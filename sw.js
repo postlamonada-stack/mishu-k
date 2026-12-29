@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mishuk-pwa-v3';
+const CACHE_NAME = 'mishuk-pwa-v3.1';
 const APP_SHELL = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const APP_SHELL = [
   './js/ui-admin.js',
   './js/app.js',
   './assets/logo-mishuk.png',
+  './assets/mishuk-cat-loader.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/hero-banner.png',

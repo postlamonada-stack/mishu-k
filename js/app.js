@@ -36,7 +36,7 @@ function init() {
       loader.classList.add('is-done');
       setTimeout(() => loader.remove(), 420);
     }
-  }, 650);
+  }, 900);
 }
 
 const callbacks = {

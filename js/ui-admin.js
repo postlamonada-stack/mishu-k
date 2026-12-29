@@ -62,14 +62,18 @@ import { escapeHtml, escapeAttr } from './ui-storefront.js';
 let adminState = {
   unlocked: sessionStorage.getItem('mishuk_admin_unlocked') === '1',
   tab: 'orders', // 'orders' | 'calendar' | 'stock' | 'reminders' | 'reviews' | 'clients'
-  statusFilter: 'all',
-  payFilter: 'all',
-  dateFilter: 'all',
+  quickView: 'active', // 'active' | 'due' | 'all'
   search: '',
   calYear: new Date().getFullYear(),
   calMonth: new Date().getMonth(),
   selectedCalDate: todayYMD()
 };
+
+const SVG_BELL = (active) => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 7h18s-3 0-3-7"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>${active ? '' : '<line x1="3" y1="3" x2="21" y2="21"/>'}</svg>`;
+const SVG_IMPORT = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+const SVG_GEAR = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+const SVG_WA = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+const SVG_SEARCH = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`;
 
 export function renderAdmin(container, callbacks) {
   const settings = getSettings();
@@ -82,116 +86,57 @@ export function renderAdmin(container, callbacks) {
   const orders = getOrders();
   const today = todayYMD();
   const tomorrow = addDaysYMD(today, 1);
-  const in7Days = addDaysYMD(today, 7);
-  const tomorrowOrders = getTomorrowOrders();
   const dueCels = getDueCelebrations();
   const pendingReviews = getPendingReviews();
   const pendingCount = orders.filter((o) => o.status === 'pending').length;
   const todayCount = orders.filter((o) => o.deliveryDate === today && o.status !== 'cancelled').length;
-  const weekCount = orders.filter((o) => o.deliveryDate >= today && o.deliveryDate <= in7Days && o.status !== 'cancelled').length;
+  const tomorrowCount = orders.filter((o) => o.deliveryDate === tomorrow && o.status !== 'cancelled').length;
   const dueCelCount = dueCels.filter((c) => c._isDue).length;
 
   container.innerHTML = `
-    <div class="container">
-      <div class="admin-header">
+    <div class="container agenda-shell">
+      <div class="agenda-header-min">
         <div>
-          <h2>📋 Agenda Mishu-K</h2>
-          <p style="margin:2px 0 0; color:var(--muted); font-size:0.9rem;">
-            Tu repositorio privado: pedidos, bloqueos, stock, reseñas y Top 10 clientes.
+          <h2>Agenda</h2>
+          <p class="agenda-summary-line">
+            <span>${todayCount} hoy</span>
+            <span class="meta-dot">·</span>
+            <span>${tomorrowCount} mañana</span>
+            <span class="meta-dot">·</span>
+            <span class="${pendingCount > 0 ? 'agenda-summary-accent' : ''}">${pendingCount} por confirmar</span>
           </p>
         </div>
-        <div class="admin-actions">
-          <button class="btn ${settings.notificationsEnabled ? 'btn-secondary' : 'btn-ghost'} btn-sm" id="toggleNotifBtn">
-            ${settings.notificationsEnabled ? '🔔 Alertas activas' : '🔕 Activar alertas'}
+        <div class="agenda-header-tools">
+          <button class="agenda-icon-btn ${settings.notificationsEnabled ? 'is-active' : ''}" id="toggleNotifBtn" title="${settings.notificationsEnabled ? 'Alertas activas' : 'Activar alertas'}" aria-label="Alertas">
+            ${SVG_BELL(settings.notificationsEnabled)}
           </button>
-          <button class="btn btn-secondary btn-sm" id="openImportBtn">📥 Importar enlace</button>
-          <button class="btn btn-primary btn-sm" id="newManualOrderBtn">+ Nuevo pedido</button>
-          <button class="btn btn-ghost btn-sm" id="openSettingsBtn" aria-label="Ajustes">⚙️ Ajustes</button>
+          <button class="agenda-icon-btn" id="openImportBtn" title="Importar enlace" aria-label="Importar enlace">
+            ${SVG_IMPORT}
+          </button>
+          <button class="agenda-icon-btn" id="openSettingsBtn" title="Ajustes" aria-label="Ajustes">
+            ${SVG_GEAR}
+          </button>
+          <button class="btn btn-primary btn-sm agenda-new-btn" id="newManualOrderBtn">+ Pedido</button>
         </div>
       </div>
 
-      <!-- Alerta / Resumen del día anterior para preparar insumos -->
-      ${tomorrowOrders.length ? `
-        <section class="tomorrow-banner" aria-label="Resumen de entregas de mañana">
-          <div class="tomorrow-head">
-            <h3>📦 Resumen para Mañana (${formatHumanDate(tomorrow)}) — ${tomorrowOrders.length} ${tomorrowOrders.length === 1 ? 'entrega' : 'entregas'}</h3>
-            <button class="btn btn-secondary btn-sm" id="copyTomorrowListBtn">📋 Copiar lista de producción</button>
-          </div>
-          <div class="tomorrow-list">
-            ${tomorrowOrders.map((o) => {
-              const itemsNatural = formatNaturalOrderItems(o.items);
-              const hasBalanceDue = Number(o.balanceDue || 0) > 0 && o.paymentStatus !== 'paid';
-              return `
-                <div class="tomorrow-item">
-                  <span><strong>Hora: ${escapeHtml(o.exactTime || o.timeSlot)}</strong> · <strong>${escapeHtml(o.customer?.name || '')}</strong> — ${escapeHtml(itemsNatural)}</span>
-                  ${hasBalanceDue
-                    ? `<span class="pay-status-due">Saldo pendiente: ${formatCurrency(o.balanceDue)}</span>`
-                    : `<span class="pay-status-paid">Pagado</span>`}
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </section>
-      ` : ''}
-
-      <!-- 4 KPIs -->
-      <div class="kpi-grid">
-        <div class="kpi-card ${pendingCount > 0 ? 'is-highlight' : ''}">
-          <small>⏳ Por confirmar</small>
-          <strong>${pendingCount}</strong>
-        </div>
-        <div class="kpi-card">
-          <small>🛵 Entregas hoy</small>
-          <strong>${todayCount}</strong>
-        </div>
-        <div class="kpi-card">
-          <small>📅 Próximos 7 días</small>
-          <strong>${weekCount}</strong>
-        </div>
-        <div class="kpi-card ${(dueCelCount + pendingReviews.length) > 0 ? 'is-highlight' : ''}">
-          <small>🔔 Recordatorios / Reseñas</small>
-          <strong>${dueCelCount + pendingReviews.length}</strong>
-        </div>
-      </div>
-
-      <!-- Sub-navegación v2 -->
-      <div class="subnav-tabs">
-        <button class="subnav-btn ${adminState.tab === 'orders' ? 'is-active' : ''}" data-atab="orders">📋 Pedidos (${orders.length})</button>
-        <button class="subnav-btn ${adminState.tab === 'calendar' ? 'is-active' : ''}" data-atab="calendar">📅 Calendario & Bloqueos</button>
-        <button class="subnav-btn ${adminState.tab === 'stock' ? 'is-active' : ''}" data-atab="stock">🧁 Stock & Avisos</button>
-        <button class="subnav-btn ${adminState.tab === 'reminders' ? 'is-active' : ''}" data-atab="reminders">
-          🎉 Recordatorios
-          ${dueCelCount > 0 ? `<span class="badge-count">${dueCelCount}</span>` : ''}
+      <!-- Pestañas minimalistas de 1 palabra -->
+      <nav class="agenda-tabs-min" aria-label="Secciones de la agenda">
+        <button class="agenda-tab-btn ${adminState.tab === 'orders' ? 'is-active' : ''}" data-atab="orders">Pedidos</button>
+        <button class="agenda-tab-btn ${adminState.tab === 'calendar' ? 'is-active' : ''}" data-atab="calendar">Calendario</button>
+        <button class="agenda-tab-btn ${adminState.tab === 'stock' ? 'is-active' : ''}" data-atab="stock">Stock</button>
+        <button class="agenda-tab-btn ${adminState.tab === 'reminders' ? 'is-active' : ''}" data-atab="reminders">
+          Recordatorios${dueCelCount > 0 ? `<span class="agenda-tab-dot">${dueCelCount}</span>` : ''}
         </button>
-        <button class="subnav-btn ${adminState.tab === 'reviews' ? 'is-active' : ''}" data-atab="reviews">
-          ⭐ Reseñas
-          ${pendingReviews.length > 0 ? `<span class="badge-count">${pendingReviews.length}</span>` : ''}
+        <button class="agenda-tab-btn ${adminState.tab === 'reviews' ? 'is-active' : ''}" data-atab="reviews">
+          Reseñas${pendingReviews.length > 0 ? `<span class="agenda-tab-dot">${pendingReviews.length}</span>` : ''}
         </button>
-        <button class="subnav-btn ${adminState.tab === 'clients' ? 'is-active' : ''}" data-atab="clients">🏆 Clientes & Top 10</button>
-      </div>
+        <button class="agenda-tab-btn ${adminState.tab === 'clients' ? 'is-active' : ''}" data-atab="clients">Clientes</button>
+      </nav>
 
       <div id="adminTabBody"></div>
     </div>
   `;
-
-  container.querySelector('#copyTomorrowListBtn')?.addEventListener('click', async () => {
-    const lines = [
-      `📦 Resumen de producción Mishu-K — ${formatHumanDate(tomorrow, true)}`,
-      ...tomorrowOrders.map((o) => {
-        const items = formatNaturalOrderItems(o.items);
-        const payTxt = Number(o.balanceDue || 0) > 0 && o.paymentStatus !== 'paid'
-          ? `Saldo pendiente: ${formatCurrency(o.balanceDue)}`
-          : 'Pagado';
-        return `• Hora: ${o.exactTime || o.timeSlot} — ${o.customer?.name || ''}: ${items} (${payTxt})`;
-      })
-    ].join('\n');
-    try {
-      await navigator.clipboard.writeText(lines);
-      callbacks.showToast('📋 Lista de producción de mañana copiada', 'success');
-    } catch {
-      callbacks.showToast('No se pudo copiar automáticamente', 'warn');
-    }
-  });
 
   container.querySelector('#toggleNotifBtn')?.addEventListener('click', async () => {
     if (!settings.notificationsEnabled) {
@@ -267,60 +212,46 @@ function renderPinGate(container, settings, callbacks) {
   });
 }
 
-// ---------- 1. Pedidos (Vista Minimalista) ----------
+// ---------- 1. Pedidos (Ultra-minimalista) ----------
 function renderOrdersTab(body, rootContainer, allOrders, settings, callbacks) {
   const today = todayYMD();
   const tomorrow = addDaysYMD(today, 1);
-  const in7 = addDaysYMD(today, 7);
   const q = adminState.search.trim().toLowerCase();
+  const hasDue = (o) => Number(o.balanceDue || 0) > 0 && o.paymentStatus !== 'paid' && o.status !== 'cancelled';
+
+  const activeCount = allOrders.filter((o) => !['delivered', 'cancelled'].includes(o.status)).length;
+  const dueCount = allOrders.filter((o) => hasDue(o)).length;
 
   const filtered = allOrders
     .filter((o) => {
-      if (adminState.statusFilter !== 'all' && o.status !== adminState.statusFilter) return false;
-      if (adminState.payFilter !== 'all' && o.paymentStatus !== adminState.payFilter) return false;
-      if (adminState.dateFilter === 'today' && o.deliveryDate !== today) return false;
-      if (adminState.dateFilter === 'tomorrow' && o.deliveryDate !== tomorrow) return false;
-      if (adminState.dateFilter === 'week' && !(o.deliveryDate >= today && o.deliveryDate <= in7)) return false;
+      if (adminState.quickView === 'active' && ['delivered', 'cancelled'].includes(o.status)) return false;
+      if (adminState.quickView === 'due' && !hasDue(o)) return false;
       if (q) {
-        const hay = `${o.code} ${o.customer?.name} ${o.customer?.cedula} ${o.customer?.whatsapp} ${o.sector} ${o.forWhom || ''} ${o.depositorName || ''}`.toLowerCase();
+        const itemsHay = (o.items || []).map((i) => i.name).join(' ');
+        const hay = `${o.code} ${o.customer?.name} ${o.customer?.cedula} ${o.customer?.whatsapp} ${itemsHay} ${o.forWhom || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     })
-    .sort((a, b) => (a.deliveryDate || '').localeCompare(b.deliveryDate || '') || (a.timeSlot || '').localeCompare(b.timeSlot || ''));
+    .sort((a, b) => (a.deliveryDate || '').localeCompare(b.deliveryDate || '') || (a.exactTime || a.timeSlot || '').localeCompare(b.exactTime || b.timeSlot || ''));
 
   body.innerHTML = `
-    <div class="menu-toolbar" style="margin-bottom:12px;">
-      <div class="search-box">
-        <span class="search-icon">🔍</span>
-        <input type="search" id="adminSearch" placeholder="Buscar por nombre, cédula, código o para quién..." value="${escapeAttr(adminState.search)}">
+    <div class="agenda-filter-bar">
+      <div class="agenda-search-wrap">
+        <span class="agenda-search-icon">${SVG_SEARCH}</span>
+        <input type="search" id="adminSearch" placeholder="Buscar cliente o producto..." value="${escapeAttr(adminState.search)}">
       </div>
-      <div class="chip-row">
-        <select class="select" id="adminDateFilter" style="width:auto; padding:8px 12px; font-size:0.84rem;">
-          <option value="all" ${adminState.dateFilter === 'all' ? 'selected' : ''}>Todas las fechas</option>
-          <option value="today" ${adminState.dateFilter === 'today' ? 'selected' : ''}>Solo hoy</option>
-          <option value="tomorrow" ${adminState.dateFilter === 'tomorrow' ? 'selected' : ''}>Solo mañana</option>
-          <option value="week" ${adminState.dateFilter === 'week' ? 'selected' : ''}>Próximos 7 días</option>
-        </select>
-        <select class="select" id="adminPayFilter" style="width:auto; padding:8px 12px; font-size:0.84rem;">
-          <option value="all" ${adminState.payFilter === 'all' ? 'selected' : ''}>Todos los pagos</option>
-          ${PAYMENT_STATUSES.map((p) => `<option value="${p.id}" ${adminState.payFilter === p.id ? 'selected' : ''}>${p.label}</option>`).join('')}
-        </select>
+      <div class="agenda-pill-group" role="tablist" aria-label="Filtrar pedidos">
+        <button type="button" class="agenda-pill ${adminState.quickView === 'active' ? 'is-active' : ''}" data-qview="active">Activos <span>${activeCount}</span></button>
+        <button type="button" class="agenda-pill ${adminState.quickView === 'due' ? 'is-active' : ''}" data-qview="due">Por cobrar <span>${dueCount}</span></button>
+        <button type="button" class="agenda-pill ${adminState.quickView === 'all' ? 'is-active' : ''}" data-qview="all">Todos <span>${allOrders.length}</span></button>
       </div>
-    </div>
-
-    <div class="chip-row" style="margin-bottom:16px;">
-      <button class="filter-chip ${adminState.statusFilter === 'all' ? 'is-active' : ''}" data-sf="all">Todos</button>
-      ${ORDER_STATUSES.map((s) => `
-        <button class="filter-chip ${adminState.statusFilter === s.id ? 'is-active' : ''}" data-sf="${s.id}">${s.icon} ${s.shortLabel}</button>
-      `).join('')}
     </div>
 
     ${filtered.length ? renderGroupedOrders(filtered, today, tomorrow, settings) : `
-      <div class="empty-state">
-        <div class="emoji">📭</div>
-        <h4>No hay pedidos con estos filtros</h4>
-        <p>Prueba otro filtro o agrega un pedido manual.</p>
+      <div class="empty-state agenda-empty">
+        <h4>Sin pedidos aquí</h4>
+        <p>${adminState.quickView === 'due' ? 'No tienes saldos pendientes por cobrar.' : 'Prueba cambiar el filtro o buscar otro nombre.'}</p>
       </div>
     `}
   `;
@@ -332,19 +263,32 @@ function renderOrdersTab(body, rootContainer, allOrders, settings, callbacks) {
     const next = body.querySelector('#adminSearch');
     if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch {} }
   });
-  body.querySelector('#adminDateFilter')?.addEventListener('change', (e) => {
-    adminState.dateFilter = e.target.value;
-    renderOrdersTab(body, rootContainer, getOrders(), settings, callbacks);
-  });
-  body.querySelector('#adminPayFilter')?.addEventListener('change', (e) => {
-    adminState.payFilter = e.target.value;
-    renderOrdersTab(body, rootContainer, getOrders(), settings, callbacks);
-  });
-  body.querySelectorAll('[data-sf]').forEach((btn) => {
+
+  body.querySelectorAll('[data-qview]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      adminState.statusFilter = btn.dataset.sf;
+      adminState.quickView = btn.dataset.qview;
       renderOrdersTab(body, rootContainer, getOrders(), settings, callbacks);
     });
+  });
+
+  body.querySelector('#copyTomorrowListBtn')?.addEventListener('click', async () => {
+    const tomOrders = getTomorrowOrders();
+    const lines = [
+      `Resumen Mishu-K — ${formatHumanDate(tomorrow, true)}`,
+      ...tomOrders.map((o) => {
+        const items = formatNaturalOrderItems(o.items);
+        const payTxt = Number(o.balanceDue || 0) > 0 && o.paymentStatus !== 'paid'
+          ? `Saldo pendiente: ${formatCurrency(o.balanceDue)}`
+          : 'Pagado';
+        return `• Hora: ${o.exactTime || o.timeSlot} — ${o.customer?.name || ''}: ${items} (${payTxt})`;
+      })
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(lines);
+      callbacks.showToast('Lista de mañana copiada', 'success');
+    } catch {
+      callbacks.showToast('No se pudo copiar automáticamente', 'warn');
+    }
   });
 
   bindMiniRowActions(body, rootContainer, settings, callbacks);
@@ -352,10 +296,10 @@ function renderOrdersTab(body, rootContainer, allOrders, settings, callbacks) {
 
 function renderGroupedOrders(orders, today, tomorrow, settings) {
   const groups = [
-    { key: 'today', title: '📅 Para hoy', items: [] },
-    { key: 'tomorrow', title: '📦 Para mañana', items: [] },
-    { key: 'upcoming', title: '🗓️ Próximos', items: [] },
-    { key: 'past', title: '📁 Anteriores', items: [] }
+    { key: 'today', title: 'Hoy', showDate: false, items: [] },
+    { key: 'tomorrow', title: 'Mañana', showDate: false, items: [] },
+    { key: 'upcoming', title: 'Próximos', showDate: true, items: [] },
+    { key: 'past', title: 'Anteriores', showDate: true, items: [] }
   ];
   orders.forEach((o) => {
     if (o.deliveryDate === today) groups[0].items.push(o);
@@ -367,17 +311,25 @@ function renderGroupedOrders(orders, today, tomorrow, settings) {
   return groups
     .filter((g) => g.items.length > 0)
     .map((g) => `
-      <div class="agenda-group">
-        <h3 class="agenda-group-title">${g.title} <span class="agenda-group-count">${g.items.length}</span></h3>
-        ${g.items.map((o) => renderMiniOrderRow(o, settings)).join('')}
-      </div>
+      <section class="agenda-group">
+        <div class="agenda-group-head">
+          <h3 class="agenda-group-title">${g.title} <span class="agenda-group-count">${g.items.length}</span></h3>
+          ${g.key === 'tomorrow' ? `<button type="button" class="agenda-link-btn" id="copyTomorrowListBtn">Copiar lista</button>` : ''}
+        </div>
+        <div class="agenda-list-stack">
+          ${g.items.map((o) => renderMiniOrderRow(o, settings, { showDate: g.showDate })).join('')}
+        </div>
+      </section>
     `).join('');
 }
 
-function renderMiniOrderRow(o, settings) {
+function renderMiniOrderRow(o, settings, opts = {}) {
   const st = ORDER_STATUSES.find((s) => s.id === o.status) || ORDER_STATUSES[0];
   const naturalItems = formatNaturalOrderItems(o.items);
   const horaLabel = o.exactTime || o.timeSlot || 'Por confirmar';
+  const timeDisplay = opts.showDate
+    ? `${formatHumanDate(o.deliveryDate)} · ${horaLabel}`
+    : `Hora: ${horaLabel}`;
   const hasBalanceDue = Number(o.balanceDue || 0) > 0 && o.paymentStatus !== 'paid' && o.status !== 'cancelled';
   const isPaid = o.status !== 'cancelled' && !hasBalanceDue;
   const waQuick = buildAdminNotificationWhatsAppUrl(
@@ -387,32 +339,26 @@ function renderMiniOrderRow(o, settings) {
   );
 
   return `
-    <article class="order-row-mini">
-      <div class="order-row-mini-main" data-detail-order="${o.id}">
-        <div class="order-row-mini-title">
-          <strong class="order-client-name">${escapeHtml(o.customer?.name || 'Cliente')}</strong>
-          <span class="order-code-subtle">#${o.code}</span>
-          <span class="status-pill" style="background:${st.bg}; color:${st.color};">${st.icon} ${st.shortLabel}</span>
-        </div>
-        <div class="order-row-mini-product">
-          ${escapeHtml(naturalItems)}
-        </div>
-        <div class="order-row-mini-meta">
-          <span class="order-hour-text">Hora: <strong>${escapeHtml(horaLabel)}</strong></span>
-          <span class="meta-dot">·</span>
-          <span>${formatHumanDate(o.deliveryDate)}</span>
-          <span class="meta-dot">·</span>
+    <article class="agenda-item" data-detail-order="${o.id}" role="button" tabindex="0">
+      <div class="agenda-item-row1">
+        <strong class="agenda-item-name">${escapeHtml(o.customer?.name || 'Cliente')}</strong>
+        <span class="agenda-item-time">${escapeHtml(timeDisplay)}</span>
+      </div>
+      <div class="agenda-item-row2">${escapeHtml(naturalItems)}</div>
+      <div class="agenda-item-row3">
+        <div class="agenda-item-status">
           ${hasBalanceDue
             ? `<span class="pay-status-due">Saldo pendiente: ${formatCurrency(o.balanceDue)}</span>`
             : isPaid
               ? `<span class="pay-status-paid">Pagado</span>`
-              : `<span style="color:var(--muted); font-weight:700;">Cancelado</span>`}
+              : `<span class="agenda-item-cancelled">Cancelado</span>`}
+          <span class="meta-dot">·</span>
+          <span class="agenda-item-stage">${escapeHtml(st.shortLabel)}</span>
         </div>
-      </div>
-
-      <div class="order-row-mini-actions">
-        <a class="btn btn-whatsapp btn-sm" href="${waQuick}" target="_blank" rel="noopener">📲 WhatsApp</a>
-        <button class="btn btn-secondary btn-sm" data-detail-order="${o.id}">Ver detalle</button>
+        <div class="agenda-item-actions">
+          <a class="agenda-wa-btn" href="${waQuick}" target="_blank" rel="noopener" title="Escribir por WhatsApp" aria-label="WhatsApp" onclick="event.stopPropagation();">${SVG_WA}</a>
+          <span class="agenda-detail-link">Detalle ›</span>
+        </div>
       </div>
     </article>
   `;
