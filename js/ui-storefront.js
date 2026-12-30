@@ -70,32 +70,20 @@ export function renderStorefront(container, callbacks) {
           <h1>${escapeHtml(HERO_BANNER.title)}</h1>
           <p>${escapeHtml(HERO_BANNER.subtitle)}</p>
           <div class="hero-cta-row">
-            <button class="btn btn-primary" id="heroPastelesBtn">🎂 Personalizar mi pastel</button>
+            <button class="btn btn-primary" id="heroPastelesBtn">Personalizar mi pastel</button>
             <button class="btn btn-secondary" id="heroPostresBtn">Ver postres →</button>
           </div>
         </div>
       </section>
 
-      <!-- 2. Horarios de atención (una sola vez, compacto) -->
-      <section class="schedule-strip" aria-label="Horarios de atención">
-        <div class="schedule-items">
-          <div class="schedule-item">
-            <span class="dot-live"></span>
-            <span><strong>Horarios:</strong></span>
-          </div>
-          <div class="schedule-item">
-            <span>🎂</span>
-            <span>Pasteles: <strong>8:00 am – 3:00 pm</strong></span>
-          </div>
-          <div class="schedule-item">
-            <span>🥄</span>
-            <span>Postres y cuchareables: <strong>1:00 pm – 4:30 pm</strong></span>
-          </div>
-          <div class="schedule-item">
-            <span>📅</span>
-            <span>Próximo día regular: <strong>${formatHumanDate(nextDate)}</strong></span>
-          </div>
+      <!-- 2. Horarios de atención (limpio, sin emoticones) -->
+      <section class="schedule-strip schedule-strip--clean" aria-label="Horarios de atención">
+        <h3 class="schedule-clean-title">Horarios de atención</h3>
+        <div class="schedule-clean-lines">
+          <span><strong>Entregas de pasteles:</strong> 8:00 am – 3:00 pm</span>
+          <span><strong>Postres:</strong> 1:00 pm – 4:30 pm</span>
         </div>
+        <p class="schedule-clean-note">Consulta tu retiro o entrega al agendar tu pedido.</p>
       </section>
 
       <!-- 3. ¿Qué te provoca hoy? — EXACTAMENTE 5 categorías (cada una abre su propia página) -->
@@ -123,10 +111,10 @@ export function renderStorefront(container, callbacks) {
       <section class="reviews-section" aria-label="Reseñas de clientes">
         <div class="section-head">
           <div>
-            <h2>⭐ Reseñas de clientes</h2>
+            <h2>Reseñas de clientes</h2>
             <p>Experiencias reales revisadas por Mishu-K</p>
           </div>
-          <button class="btn btn-secondary btn-sm" id="writeReviewBtn">✍️ Escribir mi reseña</button>
+          <button class="btn btn-secondary btn-sm" id="writeReviewBtn">Escribir mi reseña</button>
         </div>
 
         ${approvedReviews.length ? `
@@ -194,7 +182,7 @@ export function renderCategoryPage(container, categoryId, callbacks) {
         <button class="btn btn-ghost btn-sm" id="backHomeBtn">← Volver al inicio</button>
         <div class="subpage-title-row">
           <div>
-            <h1>${cat.emoji} ${escapeHtml(cat.name)}</h1>
+            <h1>${cat.emoji ? `${cat.emoji} ` : ''}${escapeHtml(cat.name)}</h1>
             <p>${escapeHtml(cat.desc)}</p>
           </div>
         </div>
@@ -240,7 +228,6 @@ function renderPastelesPage(container, cat, settings, callbacks) {
       `Relleno: ${liveFilling}`,
       cakeQuoteState.forWhom.trim() ? `Para: ${cakeQuoteState.forWhom.trim()}` : '',
       cakeQuoteState.cakeColor.trim() ? `Color / temática: ${cakeQuoteState.cakeColor.trim()}` : '',
-      cakeQuoteState.dedication.trim() ? `Dedicatoria: "${cakeQuoteState.dedication.trim()}"` : '',
       cakeQuoteState.notes.trim() ? `Notas: ${cakeQuoteState.notes.trim()}` : ''
     ].filter(Boolean).join(' · ');
     return buildWhatsAppQuoteUrl(details, settings);
@@ -250,7 +237,6 @@ function renderPastelesPage(container, cat, settings, callbacks) {
     const cartCount = getCartTotals(settings).itemCount;
     const unitPrice = currentTier ? Number(currentTier.price || 0) : 0;
     const lineTotal = unitPrice * Math.max(1, cakeQuoteState.qty);
-    const deposit50 = lineTotal * 0.5;
     const sizeLabel = isCustomWa ? 'Más de 15 porciones / elaborado' : (currentTier?.label || '');
     const effFlav = isFixedMini ? (currentTier.fixedFlavor || 'Vainilla') : cakeQuoteState.flavor;
     const effFill = isFixedMini ? (currentTier.fixedFilling || 'Manjar (fijo)') : cakeQuoteState.filling;
@@ -286,12 +272,6 @@ function renderPastelesPage(container, cat, settings, callbacks) {
             <strong>${escapeHtml(cakeQuoteState.cakeColor.trim())}</strong>
           </div>
         ` : ''}
-        ${cakeQuoteState.dedication.trim() ? `
-          <div class="quote-line">
-            <span>Dedicatoria</span>
-            <strong>“${escapeHtml(cakeQuoteState.dedication.trim())}”</strong>
-          </div>
-        ` : ''}
         ${cakeQuoteState.referencePhoto ? `
           <div class="quote-line">
             <span>Referencia</span>
@@ -305,7 +285,7 @@ function renderPastelesPage(container, cat, settings, callbacks) {
           Envía tu selección por WhatsApp y te cotizamos según diseño y porciones exactas.
         </div>
         <a class="btn btn-whatsapp btn-lg btn-block" id="cqWaSendBtn" href="${buildCustomWaUrl()}" target="_blank" rel="noopener">
-          💬 Enviar mi cotización por WhatsApp
+          Enviar mi cotización por WhatsApp
         </a>
       ` : `
         <div class="quote-qty-row">
@@ -317,7 +297,7 @@ function renderPastelesPage(container, cat, settings, callbacks) {
           </div>
         </div>
         <div class="quote-deposit-note">
-          Abono 50% para separar fecha: <strong>${formatCurrency(deposit50)}</strong>
+          <strong>Pago total (100%)</strong> para agendar tu fecha
         </div>
         <button type="button" class="btn btn-primary btn-lg btn-block" id="cqAddBtn">
           Agregar pastel al pedido · ${formatCurrency(lineTotal)}
@@ -331,8 +311,8 @@ function renderPastelesPage(container, cat, settings, callbacks) {
       ` : ''}
 
       <p class="quote-meta-note">
-        ⏰ Entregas: 8:00 am – 3:00 pm<br>
-        Alérgenos: 🥛 Lácteos · 🌾 Gluten · 🥚 Huevo
+        Entregas: 8:00 am – 3:00 pm<br>
+        Alérgenos: Lácteos · Gluten · Huevo
       </p>
     `;
   };
@@ -343,7 +323,7 @@ function renderPastelesPage(container, cat, settings, callbacks) {
         <button class="btn btn-ghost btn-sm" id="backHomeBtn">← Volver al inicio</button>
         <div class="subpage-title-row">
           <div>
-            <h1>${cat.emoji} Pasteles Personalizados</h1>
+            <h1>Pasteles Personalizados</h1>
             <p>Arma tu pastel paso a paso o mira diseños anteriores como referencia.</p>
           </div>
         </div>
@@ -404,7 +384,7 @@ function renderPastelesPage(container, cat, settings, callbacks) {
 
               ${isFixedMini ? `
                 <div class="allergen-info-box">
-                  <strong>🎂 Receta fija Mini (2 porciones · $8.00):</strong><br>
+                  <strong>Receta fija Mini (2 porciones · $8.00):</strong><br>
                   Bizcocho: <strong>${escapeHtml(currentTier.fixedFlavor || 'Vainilla')}</strong> · Relleno: <strong>${escapeHtml(currentTier.fixedFilling || 'Manjar (fijo)')}</strong> (diseño súper sencillo).
                 </div>
               ` : `
@@ -454,24 +434,12 @@ function renderPastelesPage(container, cat, settings, callbacks) {
                 </div>
 
                 <div class="field-group">
-                  <label class="field-label" for="cqDedication">Dedicatoria (opcional)</label>
-                  <input class="input" type="text" id="cqDedication" maxlength="80" placeholder="Ej: ¡Feliz Cumpleaños! 💙" value="${escapeAttr(cakeQuoteState.dedication)}">
-                  <div class="quick-chips">
-                    ${QUICK_DEDICATIONS.map((q) => `<button type="button" class="mini-chip" data-cq-ded="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join('')}
-                  </div>
-                  <div class="gift-tag-preview" id="cqGiftPreview">
-                    <small>Vista previa tarjetita</small>
-                    <p>${cakeQuoteState.dedication ? escapeHtml(cakeQuoteState.dedication) : '¡Gracias por tu compra, disfrútalo! 💙'}</p>
-                  </div>
-                </div>
-
-                <div class="field-group">
                   <label class="field-label">Foto de referencia (opcional)</label>
                   <div class="quoter-upload-row">
                     <label class="upload-drop" for="cqRefPhotoInput" style="flex:1;">
                       ${cakeQuoteState.referencePhoto
                         ? `<img class="upload-preview-thumb" src="${cakeQuoteState.referencePhoto}" alt="Referencia">`
-                        : '<span style="font-size:1.5rem;">📸</span>'}
+                        : '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--brand-600); flex-shrink:0;" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-4.5-4.5L7 19"/></svg>'}
                       <div class="upload-drop-info">
                         <strong>${cakeQuoteState.referencePhoto ? 'Foto cargada (toca para cambiar)' : 'Subir foto de referencia'}</strong>
                         <small>JPG o PNG · Se comprime automáticamente</small>
@@ -559,12 +527,12 @@ function renderPastelesPage(container, cat, settings, callbacks) {
         forWhom: cakeQuoteState.forWhom.trim(),
         referencePhoto: cakeQuoteState.referencePhoto,
         extra: '',
-        dedication: cakeQuoteState.dedication.trim(),
+        dedication: '',
         notes: cakeQuoteState.notes.trim(),
         mix: null
       });
       callbacks.onCartUpdated();
-      callbacks.showToast(`💙 Agregado: ${cakeQuoteState.qty} pastel personalizado (${currentTier.label})`, 'success');
+      callbacks.showToast(`Agregado: ${cakeQuoteState.qty} pastel personalizado (${currentTier.label})`, 'success');
       cakeQuoteState.qty = 1;
       updateSummaryOnly();
     });
@@ -708,7 +676,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
           <button class="btn btn-ghost btn-sm" id="backHomeBtn">← Volver al inicio</button>
           <div class="subpage-title-row">
             <div>
-              <h1>${cat.emoji} Postres</h1>
+              <h1>Postres</h1>
               <p>Elige qué te provoca hoy · Entregas de <strong>1:00 pm – 4:30 pm</strong>.</p>
             </div>
           </div>
@@ -721,7 +689,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
               <span class="postres-hub-badge">${cuchareables.length} sabores</span>
             </div>
             <div class="postres-hub-body">
-              <h2>🥄 Cuchareables</h2>
+              <h2>Cuchareables</h2>
               <p>Choco Moka, Franui, Tres Leches, Pistacho y La Manaba con stock en vivo.</p>
               <div class="postres-hub-footer">
                 <span class="price-tag">${escapeHtml(minCuch)}</span>
@@ -736,7 +704,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
               <span class="postres-hub-badge">${otherDesserts.length} opciones</span>
             </div>
             <div class="postres-hub-body">
-              <h2>🍮 Postres por porción</h2>
+              <h2>Postres por porción</h2>
               <p>Tarta Vasca, Cheesecake Frutos Rojos, Tartaleta de Fresa y Vasitos.</p>
               <div class="postres-hub-footer">
                 <span class="price-tag">Desde ${formatCurrency(minPorcion)}</span>
@@ -769,7 +737,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
           <button class="btn btn-ghost btn-sm" id="backPostresHubBtn">← Volver a Postres</button>
           <div class="subpage-title-row">
             <div>
-              <h1>🥄 Cuchareables</h1>
+              <h1>Cuchareables</h1>
               <p>Elige tu sabor favorito, ajusta la cantidad y agrégalo a tu pedido.</p>
             </div>
           </div>
@@ -856,7 +824,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
             <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px;">
               ${renderStockBadge(active)}
               ${inCart > 0 ? `<span class="allergen-chip" style="background:#FFFFFF; color:${theme.accent};">En tu pedido: ${inCart}</span>` : ''}
-              ${active.id === 'cuchareable-la-manaba' ? '<span class="allergen-chip" style="background:#FFFFFF;">🥃 Rompope · Sin tres leches</span>' : ''}
+              ${active.id === 'cuchareable-la-manaba' ? '<span class="allergen-chip" style="background:#FFFFFF;">Rompope · Sin tres leches</span>' : ''}
             </div>
             <h3 style="color:${theme.accent};">${escapeHtml(active.name)}</h3>
             <p class="cuchareable-subtitle">${escapeHtml(active.subtitle)}</p>
@@ -889,7 +857,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
               </button>
             </div>
             <button type="button" class="flavor-customize-link" id="pickFlavorBtn" style="color:${theme.accent};">
-              Personalizar / añadir dedicatoria ›
+              Ver detalles ›
             </button>
           </div>
         </div>
@@ -960,8 +928,8 @@ function renderPostresPage(container, cat, settings, callbacks) {
         <button class="btn btn-ghost btn-sm" id="backPostresHubBtn">← Volver a Postres</button>
         <div class="subpage-title-row">
           <div>
-            <h1>🍮 Postres por porción</h1>
-            <p>Agrega rápido en 1 toque o abre el postre para elegir tamaño entero o dedicatoria.</p>
+            <h1>Postres por porción</h1>
+            <p>Agrega rápido en 1 toque o abre el postre para elegir tamaño.</p>
           </div>
         </div>
       </div>
@@ -1017,7 +985,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
 
 function renderStockBadge(product) {
   if (product.comingSoon) {
-    return '<span class="stock-pill stock-pill--low">✨ Próximamente</span>';
+    return '<span class="stock-pill stock-pill--low">Próximamente</span>';
   }
   if (!product.trackStock) return '';
   const stock = getProductStock(product.id) ?? 0;
@@ -1025,9 +993,9 @@ function renderStockBadge(product) {
     return '<span class="stock-pill stock-pill--out">Agotado por hoy</span>';
   }
   if (stock <= 3) {
-    return `<span class="stock-pill stock-pill--low">🔥 ¡Solo quedan ${stock}!</span>`;
+    return `<span class="stock-pill stock-pill--low">Solo quedan ${stock}</span>`;
   }
-  return `<span class="stock-pill stock-pill--ok">✨ ${stock} disponibles</span>`;
+  return `<span class="stock-pill stock-pill--ok">${stock} disponibles</span>`;
 }
 
 function renderProductCard(p, opts = {}) {
@@ -1053,9 +1021,9 @@ function renderProductCard(p, opts = {}) {
         <p>${escapeHtml(p.subtitle)}</p>
         <div class="product-card-meta-row">
           ${renderStockBadge(p)}
-          ${hasNutWarning ? '<span class="allergen-chip allergen-chip--danger">⚠️ Maní / Pistacho</span>' : ''}
-          ${!hasNutWarning && p.allergens?.some((a) => a.includes('Lácteos')) ? '<span class="allergen-chip">🥛 Lácteos</span>' : ''}
-          ${p.allergens?.some((a) => a.includes('Rompope')) ? '<span class="allergen-chip">🥃 Rompope</span>' : ''}
+          ${hasNutWarning ? '<span class="allergen-chip allergen-chip--danger">Maní / Pistacho</span>' : ''}
+          ${!hasNutWarning && p.allergens?.some((a) => a.includes('Lácteos')) ? '<span class="allergen-chip">Lácteos</span>' : ''}
+          ${p.allergens?.some((a) => a.includes('Rompope')) ? '<span class="allergen-chip">Rompope</span>' : ''}
         </div>
         <div class="product-footer">
           <span class="price-tag">${p.priceLabel}</span>
@@ -1104,7 +1072,7 @@ export function openProductModal(productId, callbacks) {
       <div class="modal-backdrop" id="prodModalBackdrop">
         <div class="modal-panel" role="dialog" aria-modal="true" aria-label="${escapeAttr(product.name)}">
           <div class="modal-header">
-            <h3>💪 Próximamente en Mishu-K</h3>
+            <h3>Próximamente en Mishu-K</h3>
             <button class="modal-close" id="closeProdModal" aria-label="Cerrar">×</button>
           </div>
           <div class="modal-body" style="display:flex; flex-direction:column; gap:14px;">
@@ -1122,7 +1090,7 @@ export function openProductModal(productId, callbacks) {
               </div>
             ` : ''}
             <a class="btn btn-whatsapp btn-block" href="${waUrl}" target="_blank" rel="noopener">
-              📲 Avísame por WhatsApp cuando salga
+              Avísame por WhatsApp cuando salga
             </a>
           </div>
         </div>
@@ -1179,7 +1147,7 @@ export function openProductModal(productId, callbacks) {
       <div class="modal-backdrop" id="prodModalBackdrop">
         <div class="modal-panel modal-panel--wide" role="dialog" aria-modal="true" aria-label="${escapeAttr(product.name)}">
           <div class="modal-header">
-            <h3>✨ ${isCake ? 'Personaliza tu pastel' : 'Personaliza tu pedido'}</h3>
+            <h3>${isCake ? 'Personaliza tu pastel' : 'Personaliza tu pedido'}</h3>
             <button class="modal-close" id="closeProdModal" aria-label="Cerrar">×</button>
           </div>
 
@@ -1191,7 +1159,7 @@ export function openProductModal(productId, callbacks) {
               <div class="pm-info">
                 <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
                   ${renderStockBadge(product)}
-                  ${product.isClosedPackage ? '<span class="allergen-chip">🎁 Paquete cerrado</span>' : ''}
+                  ${product.isClosedPackage ? '<span class="allergen-chip">Paquete cerrado</span>' : ''}
                 </div>
                 <h2>${escapeHtml(product.name)}</h2>
                 <p>${escapeHtml(product.description)}</p>
@@ -1209,7 +1177,7 @@ export function openProductModal(productId, callbacks) {
                   </div>
                 ` : ''}
 
-                <span class="pm-lead-note" style="display:inline-block; margin-top:10px;">💡 ${escapeHtml(product.leadNote)}</span>
+                <span class="pm-lead-note" style="display:inline-block; margin-top:10px;">${escapeHtml(product.leadNote)}</span>
               </div>
             </div>
 
@@ -1246,7 +1214,7 @@ export function openProductModal(productId, callbacks) {
               ${isCake ? `
                 <div class="quote-whatsapp-box">
                   <span>¿Más de <strong>15 porciones</strong>, otro bizcocho o diseño muy elaborado?</span>
-                  <a class="btn btn-whatsapp btn-sm" href="${waQuoteUrl}" target="_blank" rel="noopener">💬 Cotizar por WhatsApp</a>
+                  <a class="btn btn-whatsapp btn-sm" href="${waQuoteUrl}" target="_blank" rel="noopener">Cotizar por WhatsApp</a>
                 </div>
 
                 ${isFixedMini ? `

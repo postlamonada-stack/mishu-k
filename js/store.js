@@ -460,33 +460,30 @@ export function clearCart() {
 export function getCartOrderMeta(cart = getCart()) {
   const hasCake = cart.some((it) => {
     const p = PRODUCTS.find((x) => x.id === it.productId);
-    return p?.category === 'pasteles' || p?.requiresDeposit || p?.isEvent;
+    return p?.category === 'pasteles' || p?.isEvent;
   });
   const hasDessert = cart.some((it) => {
     const p = PRODUCTS.find((x) => x.id === it.productId);
     return p && (p.category === 'cuchareables' || p.category === 'postres' || p.category === 'temporada');
   });
   const firstForWhom = cart.find((it) => it.forWhom && it.forWhom.trim())?.forWhom?.trim() || '';
-  return { hasCake, hasDessert, isMixed: hasCake && hasDessert, requiresDeposit: hasCake, firstForWhom };
+  return { hasCake, hasDessert, isMixed: hasCake && hasDessert, requiresDeposit: false, firstForWhom };
 }
 
 export function getCartTotals(settings = getSettings()) {
   const cart = getCart();
-  const meta = getCartOrderMeta(cart);
   const itemCount = cart.reduce((acc, it) => acc + Number(it.qty || 1), 0);
   const subtotal = cart.reduce((acc, it) => acc + Number(it.unitPrice || 0) * Number(it.qty || 1), 0);
   const deliveryFee = itemCount > 0 ? Number(settings.deliveryFee ?? 2.00) : 0;
   const total = subtotal + deliveryFee;
-  const depositRequired = meta.requiresDeposit ? Number((total * 0.5).toFixed(2)) : total;
-  const balanceLater = meta.requiresDeposit ? Number((total - depositRequired).toFixed(2)) : 0;
   return {
     itemCount,
     subtotal,
     deliveryFee,
     total,
-    depositRequired,
-    balanceLater,
-    requiresDeposit: meta.requiresDeposit
+    depositRequired: total,
+    balanceLater: 0,
+    requiresDeposit: false
   };
 }
 

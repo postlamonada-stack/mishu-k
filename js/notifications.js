@@ -282,10 +282,8 @@ export function buildCustomerOrderWhatsAppUrl(order, settings) {
     ``,
     `💵 *Subtotal:* ${formatCurrency(order.subtotal)}`,
     `🛵 *Envío El Coca:* ${formatCurrency(order.deliveryFee)}`,
-    `💰 *Total:* ${formatCurrency(order.total)}`,
-    order.depositAmount > 0 && order.balanceDue > 0
-      ? `✅ *Abono 50% para separar:* ${formatCurrency(order.depositAmount)} · *Saldo antes de entrega:* ${formatCurrency(order.balanceDue)}`
-      : `✅ *Pago total (100%):* ${formatCurrency(order.total)}`,
+    `Total: ${formatCurrency(order.total)}`,
+    `Pago total (100%): ${formatCurrency(order.total)}`,
     order.depositorName ? `🏦 *Nombre de quien deposita:* ${order.depositorName}` : '',
     (hasRef || hasComp) ? `📎 *Adjunté ${[hasRef ? 'foto de referencia' : '', hasComp ? 'comprobante de pago' : ''].filter(Boolean).join(' y ')} en la app (también te lo envío por aquí).*` : '',
     ``,

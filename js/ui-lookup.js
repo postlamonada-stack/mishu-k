@@ -57,7 +57,7 @@ function createFakeDemoOrder(currentQuery, matchedCustomer) {
   return saveOrder({
     isDemo: true,
     status: 'pending',
-    paymentStatus: 'deposit',
+    paymentStatus: 'unpaid',
     deliveryDate: tomorrow,
     timeSlot: '10:00 - 12:00',
     exactTime: '11:00',
@@ -69,8 +69,8 @@ function createFakeDemoOrder(currentQuery, matchedCustomer) {
     reference: 'Casa celeste frente al parque',
     forWhom: 'Celebración de prueba',
     depositorName: name,
-    depositAmount: 23.00,
-    balanceDue: 23.00,
+    depositAmount: 0,
+    balanceDue: 46.00,
     customer: {
       cedula,
       name,
@@ -89,7 +89,7 @@ function createFakeDemoOrder(currentQuery, matchedCustomer) {
         filling: 'Ganache de chocolate',
         cakeColor: 'Celeste pastel con lazos',
         forWhom: 'Celebración de prueba',
-        dedication: '¡Feliz Cumpleaños! 💙',
+        dedication: '',
         notes: '',
         mix: null
       },
@@ -180,37 +180,34 @@ export function renderLookup(container, callbacks) {
         <section>
           <div class="section-head">
             <div>
-              <h2>🧁 Mis Pedidos Agendados</h2>
+              <h2>Mis Pedidos Agendados</h2>
               <p>${lookupQuery ? `Resultados para "${escapeHtml(lookupQuery)}"` : 'Ingresa tu cédula o WhatsApp arriba para ver tu estado en vivo'}</p>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderHeaderBtn">✨ Pedido de prueba</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderHeaderBtn">Pedido de prueba</button>
           </div>
 
           ${!lookupQuery ? `
             <div class="empty-state">
-              <div class="emoji">🔎</div>
               <h4>Busca con tu cédula o WhatsApp</h4>
               <p>Por privacidad, cada cliente solo puede ver sus propios pedidos y sus sellos de fidelidad.</p>
-              <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderEmptyBtn">✨ Simular pedido de prueba</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderEmptyBtn">Simular pedido de prueba</button>
             </div>
           ` : orders.length ? orders.map((o) => renderLookupOrderCard(o, settings)).join('') : matchedCustomer ? `
             <div class="empty-state">
-              <div class="emoji">🧁</div>
               <h4>No tienes ningún pedido por el momento</h4>
               <p>¡Cuando quieras agendar un pastel personalizado o unos cuchareables, aquí verás tu seguimiento en línea de tiempo!</p>
               <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;">
                 <button class="btn btn-primary btn-sm" id="exploreFromEmptyOrders">Explorar postres y pasteles</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderEmptyBtn">✨ Simular pedido de prueba</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="createFakeOrderEmptyBtn">Simular pedido de prueba</button>
               </div>
             </div>
           ` : `
             <div class="empty-state">
-              <div class="emoji">📦</div>
               <h4>No encontramos pedidos con "${escapeHtml(lookupQuery)}"</h4>
               <p>Verifica tu número de cédula, WhatsApp o código <strong>MK-XXXX</strong>.</p>
               <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;">
                 <button class="btn btn-secondary btn-sm" id="exploreFromEmptyOrders">Ver el menú</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="createFakeOrderEmptyBtn">✨ Simular pedido de prueba</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="createFakeOrderEmptyBtn">Simular pedido de prueba</button>
               </div>
             </div>
           `}
@@ -221,7 +218,7 @@ export function renderLookup(container, callbacks) {
           <div class="page-card">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
               <div>
-                <h3 style="margin:0; font-family:var(--font-display); font-size:1.25rem;">🎂 Mis Fechas Especiales</h3>
+                <h3 style="margin:0; font-family:var(--font-display); font-size:1.25rem;">Mis Fechas Especiales</h3>
                 <p style="margin:2px 0 0; font-size:0.84rem; color:var(--muted);">
                   Te recordamos antes de cada cumpleaños o aniversario para reservar tu postre.
                 </p>
@@ -231,7 +228,6 @@ export function renderLookup(container, callbacks) {
 
             ${lookupQuery && celebrations.length ? celebrations.map((c) => renderClientCelCard(c, settings)).join('') : `
               <div class="empty-state" style="padding:24px 16px;">
-                <div class="emoji">🎉</div>
                 <h4>${lookupQuery ? 'Aún no tienes fechas guardadas' : 'Recordatorios personalizados'}</h4>
                 <p style="font-size:0.85rem;">Guarda cumpleaños, aniversarios o reuniones para que Mishu-K te avise días antes.</p>
               </div>
@@ -368,7 +364,7 @@ function renderLoyaltyCard(loyalty, { isPreview = false } = {}) {
     <section class="loyalty-card" aria-label="Tarjeta de fidelidad Mishu-K">
       <div class="loyalty-head">
         <div>
-          <h3>🐱💙 Tarjeta de Fidelidad Mishu-K ${isPreview ? '<span class="preview-chip">Vista previa</span>' : ''}</h3>
+          <h3>Tarjeta de Fidelidad Mishu-K ${isPreview ? '<span class="preview-chip">Vista previa</span>' : ''}</h3>
           <p style="margin:2px 0 0; font-size:0.86rem; color:#2B4C63;">
             ${isPreview
               ? `Acumula <strong>${loyalty.goal} pedidos</strong> y gana 1 cuchareable o postre pequeño gratis. Escribe tu cédula arriba para ver tus sellos.`
@@ -496,7 +492,7 @@ function renderClientCelCard(cel, settings) {
     <div style="border:1.5px solid var(--border); background:var(--celeste-50); border-radius:14px; padding:12px 14px; margin-top:10px;">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div>
-          <strong style="font-family:var(--font-display); font-size:0.98rem;">${type.icon} ${escapeHtml(cel.title)}</strong>
+          <strong style="font-family:var(--font-display); font-size:0.98rem;">${escapeHtml(cel.title)}</strong>
           <div style="font-size:0.82rem; color:var(--muted); font-weight:600;">
             ${formatHumanDate(info.nextYmd)} · Faltan <strong>${info.days} días</strong>
           </div>
@@ -533,7 +529,7 @@ function openClientCelebrationModal(prefillQuery, container, callbacks) {
             <div class="field-group">
               <label class="field-label" for="ccType">Tipo de celebración</label>
               <select class="select" id="ccType">
-                ${CELEBRATION_TYPES.map((t) => `<option value="${t.id}">${t.icon} ${t.label}</option>`).join('')}
+                ${CELEBRATION_TYPES.map((t) => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('')}
               </select>
             </div>
             <div class="field-group">

@@ -12,7 +12,7 @@ export const CATEGORIES = [
     name: 'Pasteles Personalizados',
     shortName: 'Pasteles',
     image: './assets/pastel-coquette.jpg',
-    emoji: '🎂',
+    emoji: '',
     desc: 'Tamaños, sabores y diseños hechos a tu gusto'
   },
   {
@@ -20,7 +20,7 @@ export const CATEGORIES = [
     name: 'Postres & Cuchareables',
     shortName: 'Postres',
     image: './assets/cuchareable-fresas.jpg',
-    emoji: '🍓',
+    emoji: '',
     desc: 'Cuchareables con stock en vivo, Tarta Vasca y más'
   },
   {
@@ -36,7 +36,7 @@ export const CATEGORIES = [
     name: 'Opciones Fit',
     shortName: 'Fit',
     image: './assets/tartaleta-fresa.jpg',
-    emoji: '💪',
+    emoji: '',
     desc: 'Próximamente postres saludables con proteína'
   },
   {
@@ -44,7 +44,7 @@ export const CATEGORIES = [
     name: 'Mesas de Eventos',
     shortName: 'Eventos',
     image: './assets/mesas-eventos.png',
-    emoji: '🎉',
+    emoji: '',
     desc: 'Bocaditos dulces y salados para tus celebraciones'
   }
 ];
@@ -67,7 +67,7 @@ export const CAKE_GALLERY = [
     id: 'gal-cumple',
     image: './assets/pastel-cumple.jpg',
     title: 'Temático de cumpleaños con toppers y perlas',
-    note: 'Personalizado con fotos, grageas y dedicatoria'
+    note: 'Personalizado con fotos y grageas'
   }
 ];
 
@@ -133,11 +133,11 @@ export const QUICK_DEDICATIONS = [
 ];
 
 export const CELEBRATION_TYPES = [
-  { id: 'cumpleanos', label: 'Cumpleaños', icon: '🎂' },
-  { id: 'aniversario', label: 'Aniversario', icon: '💙' },
-  { id: 'graduacion', label: 'Graduación', icon: '🎓' },
-  { id: 'baby_shower', label: 'Baby Shower / Revelación', icon: '🍼' },
-  { id: 'evento', label: 'Evento especial', icon: '✨' }
+  { id: 'cumpleanos', label: 'Cumpleaños', icon: '' },
+  { id: 'aniversario', label: 'Aniversario', icon: '' },
+  { id: 'graduacion', label: 'Graduación', icon: '' },
+  { id: 'baby_shower', label: 'Baby Shower / Revelación', icon: '' },
+  { id: 'evento', label: 'Evento especial', icon: '' }
 ];
 
 export const ORDER_STATUSES = [
@@ -172,14 +172,14 @@ export const PRODUCTS = [
     isEvent: false,
     requiresForWhom: true,
     allowReferencePhoto: true,
-    requiresDeposit: true,
+    requiresDeposit: false,
     image: './assets/pastel-coquette.jpg',
     sizes: CAKE_TIERS,
     flavors: CAKE_FLAVORS,
     fillings: CAKE_FILLINGS,
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
-    leadNote: 'Horario de entrega pasteles: 8:00 am – 3:00 pm · Abono 50% para separar fecha'
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
+    leadNote: 'Horario de entrega pasteles: 8:00 am – 3:00 pm · Pago total (100%) para agendar tu fecha'
   },
 
   // ---------- CUCHAREABLES (dentro de POSTRES, con tema de color dinámico por sabor) ----------
@@ -213,8 +213,8 @@ export const PRODUCTS = [
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
     leadNote: 'Entregas de cuchareables: 1:00 pm – 4:30 pm · Conservar refrigerado'
   },
   {
@@ -247,8 +247,8 @@ export const PRODUCTS = [
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
     leadNote: 'Entregas de cuchareables: 1:00 pm – 4:30 pm · Pago 100% transferencia'
   },
   {
@@ -281,8 +281,8 @@ export const PRODUCTS = [
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
     leadNote: 'Entregas de cuchareables: 1:00 pm – 4:30 pm · Preparado fresco'
   },
   {
@@ -315,9 +315,9 @@ export const PRODUCTS = [
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
-    allergens: ['🥜 Maní y Pistacho', '🥛 Lácteos / Lactosa', '🌾 Gluten'],
-    allergenWarning: '⚠️ ALÉRGENO IMPORTANTE: Este postre contiene pistacho y maní (frutos secos), además de lácteos.',
-    allowDedication: true,
+    allergens: ['Maní y Pistacho', 'Lácteos', 'Gluten'],
+    allergenWarning: 'ALÉRGENO IMPORTANTE: Este postre contiene pistacho y maní (frutos secos), además de lácteos.',
+    allowDedication: false,
     leadNote: 'Revisa los alérgenos antes de agendar · Entregas 1:00 pm – 4:30 pm'
   },
   {
@@ -350,8 +350,8 @@ export const PRODUCTS = [
     sizes: [
       { id: 'ind', label: 'Unidad individual', price: 3.50 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🥃 Rompope', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Rompope', 'Gluten', 'Huevo'],
+    allowDedication: false,
     leadNote: 'Receta especial sin tres leches · Contiene rompope y lácteos'
   },
 
@@ -377,8 +377,8 @@ export const PRODUCTS = [
       { id: 'slice', label: 'Porción individual', price: 4.50 },
       { id: 'whole', label: 'Torta entera · 8 porciones', price: 28.00 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🥚 Huevo', '🌾 Gluten'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Huevo', 'Gluten'],
+    allowDedication: false,
     leadNote: 'Puedes pedirla sola o acompañar con salsa de frutos rojos'
   },
   {
@@ -402,8 +402,8 @@ export const PRODUCTS = [
       { id: 'duo', label: 'Dúo (2 porciones)', price: 8.50 },
       { id: 'whole', label: 'Entero (8 porciones)', price: 24.00 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
     leadNote: 'Fruta fresca seleccionada el día de tu entrega'
   },
   {
@@ -425,8 +425,8 @@ export const PRODUCTS = [
       { id: 'pack12', label: 'Pack de 12 vasitos', price: 34.00 }
     ],
     extraOptions: ['Frutos rojos marmoleado', 'Mix frutos rojos y maracuyá', 'Mix frutos rojos y chocolate'],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Gluten'],
+    allowDedication: false,
     leadNote: 'Mantener refrigerado hasta el momento de servir'
   },
   {
@@ -449,8 +449,8 @@ export const PRODUCTS = [
       { id: 'unit', label: 'Individual (1 unidad)', price: 3.75 },
       { id: 'box4', label: 'Caja regalo (4 unidades)', price: 14.00 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
     leadNote: 'Ideal para acompañar tu café de la tarde'
   },
 
@@ -473,8 +473,8 @@ export const PRODUCTS = [
     sizes: [
       { id: 'box4', label: 'Paquete cerrado · 4 chocobombas', price: 12.00 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Gluten'],
+    allowDedication: false,
     leadNote: 'Paquete cerrado de temporada (no armable individualmente)'
   },
   {
@@ -495,16 +495,16 @@ export const PRODUCTS = [
     sizes: [
       { id: 'kit', label: 'Kit completo familiar', price: 18.00 }
     ],
-    allergens: ['🌾 Gluten', '🥚 Huevo', '🥛 Lácteos / Lactosa'],
-    allowDedication: true,
+    allergens: ['Gluten', 'Huevo', 'Lácteos'],
+    allowDedication: false,
     leadNote: 'Paquete cerrado edición especial · Cupos limitados en diciembre'
   },
   {
     id: 'temp-madre-caja',
     category: 'temporada',
     name: 'Día de la Madre: Caja Variada Especial',
-    subtitle: 'Cupcake de flor, galletas con manjar, mini pastelito y tarjetita',
-    description: 'Nuestro paquete cerrado diseñado con muchísimo amor para mamá: 1 cupcake adornado de flor, galletas artesanales con manjar, 1 mini pastelito y tarjetita personalizada.',
+    subtitle: 'Cupcake de flor, galletas con manjar y mini pastelito',
+    description: 'Nuestro paquete cerrado diseñado con muchísimo amor para mamá: 1 cupcake adornado de flor, galletas artesanales con manjar y 1 mini pastelito.',
     price: 22.00,
     priceLabel: '$22.00',
     badge: 'Edición Especial',
@@ -517,16 +517,16 @@ export const PRODUCTS = [
     sizes: [
       { id: 'box', label: 'Caja cerrada especial Día de la Madre', price: 22.00 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
-    leadNote: 'Incluye tarjetita dedicada · Disponible bajo reserva de temporada'
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
+    leadNote: 'Disponible bajo reserva de temporada'
   },
   {
     id: 'temp-fechas-especiales',
     category: 'temporada',
     name: 'Paquetes San Valentín / Mujer / Hombre',
     subtitle: 'Cajas cerradas listas para sorprender en cada temporada',
-    description: 'Lanzamos ediciones cerradas y temáticas para San Valentín / Amor y Amistad, Día de la Mujer y Día del Hombre. Incluye presentación lista para regalar y dedicatoria.',
+    description: 'Lanzamos ediciones cerradas y temáticas para San Valentín / Amor y Amistad, Día de la Mujer y Día del Hombre. Incluye presentación lista para regalar.',
     price: 16.00,
     priceLabel: '$16.00',
     badge: 'Temporada',
@@ -541,8 +541,8 @@ export const PRODUCTS = [
       { id: 'mujer', label: 'Paquete Día de la Mujer', price: 16.00 },
       { id: 'hombre', label: 'Paquete Día del Hombre', price: 16.00 }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
     leadNote: 'Paquetes cerrados de temporada (no armables)'
   },
 
@@ -563,7 +563,7 @@ export const PRODUCTS = [
     isEvent: false,
     image: './assets/tartaleta-fresa.jpg',
     sizes: [],
-    allergens: ['🥛 Lácteos / Lactosa', '🥚 Huevo', '🥜 Puede contener frutos secos'],
+    allergens: ['Lácteos', 'Huevo', 'Puede contener frutos secos'],
     allowDedication: false,
     leadNote: 'Escríbenos por WhatsApp para avisarte el día del lanzamiento Fit'
   },
@@ -583,7 +583,7 @@ export const PRODUCTS = [
     isEvent: false,
     image: './assets/cuchareable-chocomoka.jpg',
     sizes: [],
-    allergens: ['🥛 Lácteos / Lactosa', '🥚 Huevo'],
+    allergens: ['Lácteos', 'Huevo'],
     allowDedication: false,
     leadNote: 'Toca “Avísame por WhatsApp” para ser de los primeros en probarlo'
   },
@@ -602,7 +602,7 @@ export const PRODUCTS = [
     customizable: true,
     isBox: true,
     isEvent: true,
-    requiresDeposit: true,
+    requiresDeposit: false,
     image: './assets/mesas-eventos.png',
     sizes: [
       { id: 'p20', label: 'Paquete Íntimo · 20 bocaditos', price: 45.00, requiredTotal: 20 },
@@ -616,9 +616,9 @@ export const PRODUCTS = [
       { id: 'mini_cuchareable', label: 'Mini cuchareables (surtidos)' },
       { id: 'empanaditas', label: 'Empanaditas y bocaditos de sal' }
     ],
-    allergens: ['🥛 Lácteos / Lactosa', '🌾 Gluten', '🥚 Huevo'],
-    allowDedication: true,
-    leadNote: 'Abono 50% para separar fecha · Agendar con al menos 5 días de anticipación'
+    allergens: ['Lácteos', 'Gluten', 'Huevo'],
+    allowDedication: false,
+    leadNote: 'Pago total (100%) para agendar tu fecha · Agendar con al menos 5 días de anticipación'
   }
 ];
 
@@ -627,7 +627,7 @@ export const DEFAULT_STOCK = Object.fromEntries(
 );
 
 export const DEFAULT_TEMPLATES = {
-  received: '¡Hola {cliente}! 💙 Recibimos tu pedido *#{codigo}* en *Mishu-K*:\n\n{productos}\n📅 Entrega: {fecha} · {hora}\n📍 Domicilio: {direccion}\n💌 Dedicatoria: {dedicatoria}\n💵 Total: {total}\n\nEn breve te confirmamos disponibilidad y comprobante. ¡Miau, gracias por elegirnos! 🐱✨',
+  received: '¡Hola {cliente}! Recibimos tu pedido *#{codigo}* en *Mishu-K*:\n\n{productos}\nEntrega: {fecha} · {hora}\nDomicilio: {direccion}\nTotal: {total}\n\nEn breve te confirmamos disponibilidad y comprobante. ¡Gracias por elegirnos!',
   confirmed: '¡Hola {cliente}! 💙 Tu pedido *#{codigo}* en *Mishu-K* ya quedó *AGENDADO* ✅\n\n📅 Fecha: {fecha}\n⏰ Horario: {hora}\n📍 Entrega a domicilio: {direccion}\n💵 Total: {total}\n\n¡Lo prepararemos con muchísimo cariño para ti! ✨',
   deposit: '¡Hola {cliente}! 💙 Para separar definitivamente tu cupo del pedido *#{codigo}* ({fecha} · {hora}) en *Mishu-K*, recuerda enviarnos el *abono del 50%* ({abono}) y el comprobante por aquí. (Los gatitos de Mishu-K no tienen sueltos, preferimos transferencia 🐱💙).',
   balance_reminder: '¡Hola {cliente}! 🐱💙 Te recordamos que tu pedido *#{codigo}* se entrega el *{fecha}* ({hora}).\n\n💵 Saldo restante (50%): *{saldo}*\n\nComo los gatitos de Mishu-K no tienen sueltos, preferimos *transferencia bancaria* antes de la entrega. ¡Nos ayudas enviando el comprobante por aquí! ✨',

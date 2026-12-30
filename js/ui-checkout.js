@@ -70,7 +70,7 @@ export function renderCartView(container, callbacks) {
         <button class="btn btn-ghost btn-sm" id="cartBackBtn">← Volver al inicio</button>
         <div class="subpage-title-row">
           <div>
-            <h1>🛍️ Tu Pedido (${totals.itemCount})</h1>
+            <h1>Tu Pedido (${totals.itemCount})</h1>
             <p>Revisa cantidades y detalles antes de elegir fecha y hora de entrega.</p>
           </div>
         </div>
@@ -88,12 +88,11 @@ export function renderCartView(container, callbacks) {
                     <h4>${escapeHtml(item.name)}</h4>
                     ${item.sizeLabel ? `<div class="cart-item-meta">${escapeHtml(item.sizeLabel)}</div>` : ''}
                     ${item.flavor ? `<div class="cart-item-meta">Bizcocho: ${escapeHtml(item.flavor)}${item.filling ? ` · ${escapeHtml(item.filling)}` : ''}</div>` : ''}
-                    ${item.forWhom ? `<div class="cart-item-meta">🎂 Para: <strong>${escapeHtml(item.forWhom)}</strong></div>` : ''}
-                    ${item.cakeColor ? `<div class="cart-item-meta">🎨 Color/extra: ${escapeHtml(item.cakeColor)}</div>` : ''}
-                    ${item.referencePhoto ? `<div class="cart-item-meta">📸 Foto de referencia adjunta</div>` : ''}
+                    ${item.forWhom ? `<div class="cart-item-meta">Para: <strong>${escapeHtml(item.forWhom)}</strong></div>` : ''}
+                    ${item.cakeColor ? `<div class="cart-item-meta">Color/extra: ${escapeHtml(item.cakeColor)}</div>` : ''}
+                    ${item.referencePhoto ? `<div class="cart-item-meta">Foto de referencia adjunta</div>` : ''}
                     ${item.extra ? `<div class="cart-item-meta">Extra: ${escapeHtml(item.extra)}</div>` : ''}
-                    ${mixStr ? `<div class="cart-item-mix">🧁 ${escapeHtml(mixStr)}</div>` : ''}
-                    ${item.dedication ? `<div class="cart-item-meta">💌 “${escapeHtml(item.dedication)}”</div>` : ''}
+                    ${mixStr ? `<div class="cart-item-mix">${escapeHtml(mixStr)}</div>` : ''}
                     <div class="cart-item-actions">
                       <div class="stepper">
                         <button type="button" data-cminus="${idx}" aria-label="Restar">−</button>
@@ -125,12 +124,6 @@ export function renderCartView(container, callbacks) {
               <span>Total estimado</span>
               <span>${formatCurrency(totals.total)}</span>
             </div>
-            ${totals.requiresDeposit ? `
-              <div class="summary-row" style="font-size:0.84rem; color:var(--brand-700);">
-                <span>Abono 50% para separar</span>
-                <strong>${formatCurrency(totals.depositRequired)}</strong>
-              </div>
-            ` : ''}
             <button class="btn btn-primary btn-block btn-lg" id="proceedCheckoutBtn" style="margin-top:8px;">
               Agendar fecha y confirmar →
             </button>
@@ -255,12 +248,12 @@ export function renderCheckout(container, callbacks) {
       <div class="checkout-layout">
         <!-- Columna 1: Fecha, hora y domicilio -->
         <div class="page-card">
-          <div class="online-badge">🛵 Entrega a domicilio</div>
+          <div class="online-badge">Entrega a domicilio</div>
           <h2 style="margin:0 0 6px; font-family:var(--font-display);">1. Elige fecha y hora de entrega</h2>
           <p style="margin:0 0 14px; color:var(--muted); font-size:0.9rem;">
             ${meta.hasCake
-              ? '🎂 <strong>Pedidos bajo pedido / pasteles:</strong> 8:00 am – 3:00 pm.'
-              : '🥄 <strong>Cuchareables y postres semanales:</strong> 1:00 pm – 4:30 pm.'}
+              ? '<strong>Entregas de pasteles:</strong> 8:00 am – 3:00 pm.'
+              : '<strong>Postres:</strong> 1:00 pm – 4:30 pm.'}
             ${meta.isMixed ? ' (Pedido mixto: mostramos ambos horarios).' : ''}
           </p>
 
@@ -285,7 +278,7 @@ export function renderCheckout(container, callbacks) {
           </div>
 
           <div style="margin:12px 0 16px; padding:10px 13px; border-radius:12px; background:${selectedLoad.isRegularDay ? 'var(--celeste-50)' : 'var(--amber-bg)'}; border:1px solid ${selectedLoad.isRegularDay ? 'var(--border)' : '#F2CFA0'}; font-size:0.86rem; font-weight:600;">
-            📅 Seleccionado: <strong>${formatHumanDate(checkoutState.deliveryDate, true)}</strong>
+            Seleccionado: <strong>${formatHumanDate(checkoutState.deliveryDate, true)}</strong>
             · ${selectedLoad.remaining} cupo${selectedLoad.remaining === 1 ? '' : 's'} disponible${selectedLoad.remaining === 1 ? '' : 's'}
             ${!selectedLoad.isRegularDay ? ' · <em>(Confirmaremos disponibilidad por WhatsApp)</em>' : ''}
           </div>
@@ -295,7 +288,7 @@ export function renderCheckout(container, callbacks) {
             <div class="slot-grid">
               ${availableSlots.map((slot) => `
                 <button type="button" class="slot-chip ${checkoutState.timeSlot === slot ? 'is-selected' : ''}" data-slot="${escapeAttr(slot)}">
-                  ⏰ ${slot}
+                  ${slot}
                 </button>
               `).join('')}
             </div>
@@ -324,16 +317,16 @@ export function renderCheckout(container, callbacks) {
 
           <!-- Advertencia clara de puntualidad -->
           <div class="policy-alert-box">
-            <strong>⏰ Aviso importante de puntualidad:</strong><br>
-            Te pedimos estar puntual a la hora acordada porque tenemos más producción y entregas programadas. Si no es posible recibir o retirar a tiempo, tu pedido se reprogramará para el <strong>día siguiente</strong>. ¡Gracias por tu comprensión! 💙
+            <strong>Aviso importante de puntualidad:</strong><br>
+            Te pedimos estar puntual a la hora acordada porque tenemos más producción y entregas programadas. Si no es posible recibir o retirar a tiempo, tu pedido se reprogramará para el <strong>día siguiente</strong>. ¡Gracias por tu comprensión!
           </div>
         </div>
 
-        <!-- Columna 2: Datos, abono 50% + comprobante, resumen -->
+        <!-- Columna 2: Datos, pago total + comprobante, resumen -->
         <div class="page-card">
           <div class="demo-fill-row">
-            <div class="online-badge" style="background: var(--mint-bg); color: var(--mint); margin-bottom:0;">✨ Sin registro ni contraseñas</div>
-            <button type="button" class="btn btn-secondary btn-sm" id="fillDemoCheckoutBtn">✨ Llenar datos de prueba</button>
+            <div class="online-badge" style="background: var(--mint-bg); color: var(--mint); margin-bottom:0;">Sin registro ni contraseñas</div>
+            <button type="button" class="btn btn-secondary btn-sm" id="fillDemoCheckoutBtn">Llenar datos de prueba</button>
           </div>
           <h2 style="margin:0 0 6px; font-family:var(--font-display);">2. Tus datos y comprobante</h2>
           <p style="margin:0 0 14px; color:var(--muted); font-size:0.9rem;">
@@ -362,28 +355,17 @@ export function renderCheckout(container, callbacks) {
               </div>
             </div>
 
-            <!-- Política de pago: 50% en pasteles/eventos o 100% en postres -->
+            <!-- Política de pago: Pago total (100%) por transferencia -->
             <div class="payment-split-box">
               <strong style="font-family:var(--font-display); color:var(--brand-700);">
-                💳 ${totals.requiresDeposit ? 'Política de pago: Abono 50% + Saldo 50%' : 'Política de pago: Pago 100% transferencia'}
+                Política de pago: Pago total (100%) por transferencia
               </strong>
-              ${totals.requiresDeposit ? `
-                <div class="payment-split-row">
-                  <span>Abono 50% para separar fecha (hoy):</span>
-                  <strong style="color:var(--brand-700);">${formatCurrency(totals.depositRequired)}</strong>
-                </div>
-                <div class="payment-split-row" style="color:var(--muted);">
-                  <span>Saldo 50% antes de la entrega:</span>
-                  <strong>${formatCurrency(totals.balanceLater)}</strong>
-                </div>
-              ` : `
-                <div class="payment-split-row">
-                  <span>Total a transferir para reservar stock:</span>
-                  <strong style="color:var(--brand-700);">${formatCurrency(totals.total)}</strong>
-                </div>
-              `}
+              <div class="payment-split-row">
+                <span>Total a transferir para agendar tu pedido:</span>
+                <strong style="color:var(--brand-700);">${formatCurrency(totals.total)}</strong>
+              </div>
               <div class="kitty-note">
-                🐱 Nota tierna: Los gatitos de Mishu-K no tienen sueltos, así que preferimos <strong>transferencia bancaria</strong>.
+                Los gatitos de Mishu-K no tienen sueltos, así que preferimos <strong>transferencia bancaria</strong>.
               </div>
 
               <div class="field-group" style="margin-top:4px;">
@@ -393,11 +375,11 @@ export function renderCheckout(container, callbacks) {
 
               <label class="upload-drop" for="ckReceipt1">
                 ${checkoutState.paymentReceipt1
-                  ? `<img class="upload-preview-thumb" src="${checkoutState.paymentReceipt1}" alt="Comprobante 1">`
-                  : '<span style="font-size:1.5rem;">🧾</span>'
+                  ? `<img class="upload-preview-thumb" src="${checkoutState.paymentReceipt1}" alt="Comprobante de pago">`
+                  : '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--brand-600); flex-shrink:0;" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-4.5-4.5L7 19"/></svg>'
                 }
                 <div class="upload-drop-info">
-                  <strong>${checkoutState.paymentReceipt1 ? 'Comprobante cargado (toca para cambiar)' : `Subir comprobante ${totals.requiresDeposit ? 'del abono (50%)' : 'del pago'}`}</strong>
+                  <strong>${checkoutState.paymentReceipt1 ? 'Comprobante cargado (toca para cambiar)' : 'Subir comprobante del pago total'}</strong>
                   <small>Opcional en prueba · También lo puedes enviar por WhatsApp</small>
                 </div>
                 <input type="file" id="ckReceipt1" accept="image/*" class="sr-only">
@@ -604,15 +586,15 @@ export function renderCheckout(container, callbacks) {
       exactTime: checkoutState.exactTime,
       isSpecialDay: !load.isRegularDay,
       orderKind: meta.hasCake ? 'cake' : 'dessert',
-      paymentStatus: totals.requiresDeposit && checkoutState.paymentReceipt1 ? 'deposit' : (!totals.requiresDeposit && checkoutState.paymentReceipt1 ? 'paid' : 'unpaid'),
+      paymentStatus: checkoutState.paymentReceipt1 ? 'paid' : 'unpaid',
       deliveryMode: 'delivery',
       address: checkoutState.address.trim(),
       sector: checkoutState.sector.trim(),
       reference: checkoutState.reference.trim(),
       forWhom: meta.firstForWhom,
       depositorName: checkoutState.depositorName.trim(),
-      depositAmount: totals.requiresDeposit ? totals.depositRequired : (checkoutState.paymentReceipt1 ? totals.total : 0),
-      balanceDue: totals.requiresDeposit ? totals.balanceLater : (checkoutState.paymentReceipt1 ? 0 : totals.total),
+      depositAmount: checkoutState.paymentReceipt1 ? totals.total : 0,
+      balanceDue: checkoutState.paymentReceipt1 ? 0 : totals.total,
       referencePhoto: firstRefPhoto,
       paymentReceipt1: checkoutState.paymentReceipt1,
       paymentReceipt2: '',
@@ -691,9 +673,9 @@ function renderConfirmation(container, order, settings, callbacks) {
             const mx = formatMixSummary(i.mix);
             return `<p style="margin:0 0 4px;">• <strong>${escapeHtml(formatNaturalOrderItems([i]))}</strong> (${formatCurrency(i.unitPrice * i.qty)})${mx ? ` — <em>${escapeHtml(mx)}</em>` : ''}${i.dedication ? ` · 💌 “${escapeHtml(i.dedication)}”` : ''}</p>`;
           }).join('')}
-          <p style="margin:10px 0 0; font-family:var(--font-display); font-size:1.08rem; color:var(--brand-700);">
+            <p style="margin:10px 0 0; font-family:var(--font-display); font-size:1.08rem; color:var(--brand-700);">
             Total: ${formatCurrency(order.total)}
-            ${order.balanceDue > 0 && order.depositAmount > 0 ? `<br><small>Abono 50%: ${formatCurrency(order.depositAmount)} · Saldo antes de entrega: ${formatCurrency(order.balanceDue)}</small>` : ''}
+            ${order.paymentStatus === 'paid' ? '<br><small class="pay-status-paid">Pagado</small>' : `<br><small class="pay-status-due">Pago total pendiente: ${formatCurrency(order.total)}</small>`}
           </p>
         </div>
 
