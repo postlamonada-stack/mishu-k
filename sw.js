@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mishuk-pwa-v3.5';
+const CACHE_NAME = 'mishuk-pwa-v3.6';
 const APP_SHELL = [
   './',
   './index.html',
@@ -16,8 +16,8 @@ const APP_SHELL = [
   './assets/mishuk-cat-loader.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
-  './assets/hero-banner.png',
-  './assets/mesas-eventos.png',
+  './assets/hero-banner.webp',
+  './assets/mesas-eventos.webp',
   './assets/pastel-coquette.jpg',
   './assets/cuchareable-chocomoka.jpg',
   './assets/pastel-cerezas.jpg',

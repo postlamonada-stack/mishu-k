@@ -26,6 +26,12 @@ import {
   adjustProductStock,
   restoreStockForItems,
   getEffectiveProduct,
+  saveProductOverride,
+  resetProductOverride,
+  getProductionChecks,
+  toggleProductionCheck,
+  clearProductionChecks,
+  compressImageFile,
   isDateBlocked,
   getBlockedDateEntry,
   toggleBlockedDate,
@@ -62,8 +68,11 @@ import { escapeHtml, escapeAttr } from './ui-storefront.js';
 
 let adminState = {
   unlocked: sessionStorage.getItem('mishuk_admin_unlocked') === '1',
-  tab: 'orders', // 'orders' | 'calendar' | 'stock' | 'reminders' | 'reviews' | 'clients'
+  tab: 'orders', // 'orders' | 'production' | 'calendar' | 'stock' | 'reminders' | 'reviews' | 'clients'
   quickView: 'active', // 'active' | 'due' | 'all'
+  prodRange: 'today', // 'today' | 'tomorrow' | 'week'
+  catalogSubTab: 'stock', // 'stock' | 'catalog'
+  catalogFilter: 'all', // 'all' | 'pasteles' | 'postres' | 'temporada' | 'eventos'
   search: '',
   calYear: new Date().getFullYear(),
   calMonth: new Date().getMonth(),
@@ -124,8 +133,9 @@ export function renderAdmin(container, callbacks) {
       <!-- Pestañas minimalistas de 1 palabra -->
       <nav class="agenda-tabs-min" aria-label="Secciones de la agenda">
         <button class="agenda-tab-btn ${adminState.tab === 'orders' ? 'is-active' : ''}" data-atab="orders">Pedidos</button>
+        <button class="agenda-tab-btn ${adminState.tab === 'production' ? 'is-active' : ''}" data-atab="production">Producción</button>
         <button class="agenda-tab-btn ${adminState.tab === 'calendar' ? 'is-active' : ''}" data-atab="calendar">Calendario</button>
-        <button class="agenda-tab-btn ${adminState.tab === 'stock' ? 'is-active' : ''}" data-atab="stock">Stock</button>
+        <button class="agenda-tab-btn ${adminState.tab === 'stock' ? 'is-active' : ''}" data-atab="stock">Catálogo</button>
         <button class="agenda-tab-btn ${adminState.tab === 'reminders' ? 'is-active' : ''}" data-atab="reminders">
           Recordatorios${dueCelCount > 0 ? `<span class="agenda-tab-dot">${dueCelCount}</span>` : ''}
         </button>
@@ -170,8 +180,9 @@ export function renderAdmin(container, callbacks) {
 
   const body = container.querySelector('#adminTabBody');
   if (adminState.tab === 'orders') renderOrdersTab(body, container, orders, settings, callbacks);
+  else if (adminState.tab === 'production') renderProductionTab(body, container, orders, settings, callbacks);
   else if (adminState.tab === 'calendar') renderCalendarTab(body, container, orders, settings, callbacks);
-  else if (adminState.tab === 'stock') renderStockTab(body, container, settings, callbacks);
+  else if (adminState.tab === 'stock') renderCatalogTab(body, container, settings, callbacks);
   else if (adminState.tab === 'reminders') renderRemindersTab(body, container, dueCels, settings, callbacks);
   else if (adminState.tab === 'reviews') renderReviewsTab(body, container, callbacks);
   else renderClientsTab(body, settings);
@@ -476,90 +487,564 @@ function renderCalendarTab(body, rootContainer, allOrders, settings, callbacks) 
   bindMiniRowActions(body, rootContainer, settings, callbacks);
 }
 
-// ---------- 3. Stock en Vivo & Avisos ----------
-function renderStockTab(body, rootContainer, settings, callbacks) {
-  const stockProducts = PRODUCTS.filter((p) => p.trackStock).map((p) => getEffectiveProduct(p, settings));
-  const broadcastMsg = buildStockBroadcastMessage(settings);
+// ---------- 2. Producción (Checklist de preparación + Resumen de ventas) ----------
+function renderProductionTab(body, rootContainer, allOrders, settings, callbacks) {
+  const today = todayYMD();
+  const tomorrow = addDaysYMD(today, 1);
+  const weekEnd = addDaysYMD(today, 6);
+  const checks = getProductionChecks();
+
+  const isActiveProd = (o) => !['cancelled', 'delivered'].includes(o.status);
+  const inRange = (o, range) => {
+    if (!isActiveProd(o) || !o.deliveryDate) return false;
+    if (range === 'today') return o.deliveryDate === today;
+    if (range === 'tomorrow') return o.deliveryDate === tomorrow;
+    return o.deliveryDate >= today && o.deliveryDate <= weekEnd;
+  };
+
+  const todayCount = allOrders.filter((o) => inRange(o, 'today')).length;
+  const tomorrowCount = allOrders.filter((o) => inRange(o, 'tomorrow')).length;
+  const weekCount = allOrders.filter((o) => inRange(o, 'week')).length;
+
+  const rangeOrders = allOrders.filter((o) => inRange(o, adminState.prodRange));
+
+  // Agrupar ítems por producto + tamaño + sabor + relleno + extra
+  const groupMap = new Map();
+  const eventMixTotals = new Map();
+
+  rangeOrders.forEach((o) => {
+    const timeLabel = o.exactTime || (o.timeSlot ? o.timeSlot.split('-')[0].trim() : '');
+    (o.items || []).forEach((it) => {
+      const key = `${it.productId || it.name}|${it.sizeLabel || ''}|${it.flavor || ''}|${it.filling || ''}|${it.extra || ''}`;
+      if (!groupMap.has(key)) {
+        groupMap.set(key, {
+          key,
+          name: it.name || 'Producto',
+          image: it.image || './assets/icon-192.png',
+          sizeLabel: it.sizeLabel || '',
+          flavor: it.flavor || '',
+          filling: it.filling || '',
+          extra: it.extra || '',
+          totalQty: 0,
+          orders: []
+        });
+      }
+      const entry = groupMap.get(key);
+      entry.totalQty += Number(it.qty || 1);
+      entry.orders.push({
+        code: o.code,
+        customerName: o.customer?.name || 'Cliente',
+        deliveryDate: o.deliveryDate,
+        time: timeLabel,
+        cakeColor: it.cakeColor || '',
+        notes: it.notes || ''
+      });
+
+      if (Array.isArray(it.mix) && it.mix.length) {
+        const mult = Number(it.qty || 1);
+        it.mix.forEach((m) => {
+          const prev = eventMixTotals.get(m.label) || 0;
+          eventMixTotals.set(m.label, prev + Number(m.qty || 0) * mult);
+        });
+      }
+    });
+  });
+
+  const groups = Array.from(groupMap.values()).sort((a, b) => b.totalQty - a.totalQty || a.name.localeCompare(b.name));
+  const checkPrefix = `${adminState.prodRange}:`;
+  const checkedCount = groups.filter((g) => checks[`${checkPrefix}${g.key}`]).length;
+  const pct = groups.length ? Math.round((checkedCount / groups.length) * 100) : 0;
+  const mixRows = Array.from(eventMixTotals.entries()).sort((a, b) => b[1] - a[1]);
+
+  // Resumen de ventas del mes actual
+  const monthPrefix = today.slice(0, 7);
+  const monthOrders = allOrders.filter((o) => o.status !== 'cancelled' && (o.deliveryDate || '').startsWith(monthPrefix));
+  const monthTotal = monthOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+  const monthDue = monthOrders.reduce((s, o) => {
+    if (o.paymentStatus === 'paid') return s;
+    return s + Number(o.balanceDue !== undefined ? o.balanceDue : o.total || 0);
+  }, 0);
+  const monthPaid = Math.max(0, monthTotal - monthDue);
+
+  // Top 3 productos más pedidos (no cancelados)
+  const productCounts = new Map();
+  allOrders.filter((o) => o.status !== 'cancelled').forEach((o) => {
+    (o.items || []).forEach((it) => {
+      const n = it.name || 'Producto';
+      productCounts.set(n, (productCounts.get(n) || 0) + Number(it.qty || 1));
+    });
+  });
+  const top3 = Array.from(productCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const topMax = top3[0]?.[1] || 1;
 
   body.innerHTML = `
-    <div style="margin-bottom:16px;">
-      <h3 style="margin:0 0 4px; font-family:var(--font-display);">🧁 Control de Stock Diario</h3>
+    <div class="prod-header-row">
+      <div>
+        <h3 style="margin:0 0 2px; font-family:var(--font-display);">Producción</h3>
+        <p style="margin:0; font-size:0.86rem; color:var(--muted);">Lista agrupada de qué preparar según tus entregas activas.</p>
+      </div>
+      <div class="agenda-pill-group" role="tablist" aria-label="Rango de producción">
+        <button type="button" class="agenda-pill ${adminState.prodRange === 'today' ? 'is-active' : ''}" data-prange="today">Hoy <span>${todayCount}</span></button>
+        <button type="button" class="agenda-pill ${adminState.prodRange === 'tomorrow' ? 'is-active' : ''}" data-prange="tomorrow">Mañana <span>${tomorrowCount}</span></button>
+        <button type="button" class="agenda-pill ${adminState.prodRange === 'week' ? 'is-active' : ''}" data-prange="week">7 días <span>${weekCount}</span></button>
+      </div>
+    </div>
+
+    ${groups.length ? `
+      <div class="prod-progress-card">
+        <div class="prod-progress-head">
+          <strong>${checkedCount} de ${groups.length} listos</strong>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="prod-progress-pct">${pct}%</span>
+            ${checkedCount > 0 ? '<button type="button" class="btn btn-ghost btn-sm" id="prodResetChecksBtn">Reiniciar checklist</button>' : ''}
+          </div>
+        </div>
+        <div class="mix-progress">
+          <div class="mix-progress-bar ${checkedCount === groups.length ? 'is-complete' : ''}" style="width:${pct}%"></div>
+        </div>
+      </div>
+
+      <div class="prod-list">
+        ${groups.map((g) => {
+          const checkKey = `${checkPrefix}${g.key}`;
+          const done = Boolean(checks[checkKey]);
+          const metaParts = [g.sizeLabel, g.flavor ? `Bizcocho ${g.flavor}` : '', g.filling ? `Relleno ${g.filling}` : '', g.extra].filter(Boolean);
+          return `
+            <div class="prod-item-card ${done ? 'is-done' : ''}" data-prod-toggle="${escapeAttr(checkKey)}" role="checkbox" aria-checked="${done}" tabindex="0">
+              <span class="prod-check-box" aria-hidden="true">${done ? '✓' : ''}</span>
+              <div class="prod-item-qty">${g.totalQty}×</div>
+              <div class="prod-item-info">
+                <strong>${escapeHtml(g.name)}</strong>
+                ${metaParts.length ? `<small>${escapeHtml(metaParts.join(' · '))}</small>` : ''}
+                <div class="prod-order-chips">
+                  ${g.orders.map((ord) => {
+                    const when = adminState.prodRange === 'week' ? `${formatHumanDate(ord.deliveryDate)} ${ord.time}`.trim() : ord.time;
+                    return `<span class="prod-order-chip">${when ? `${escapeHtml(when)} · ` : ''}${escapeHtml(ord.customerName)}</span>`;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : `
+      <div class="empty-state agenda-empty">
+        <h4>Sin producción pendiente</h4>
+        <p>No tienes pedidos activos para preparar en este rango.</p>
+      </div>
+    `}
+
+    ${mixRows.length ? `
+      <div class="page-card prod-mix-card">
+        <h4>Desglose de bocaditos (Eventos)</h4>
+        <div class="prod-mix-grid">
+          ${mixRows.map(([label, qty]) => `
+            <div class="prod-mix-row">
+              <span>${escapeHtml(label)}</span>
+              <strong>${qty}</strong>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="prod-sales-section">
+      <h4 class="prod-sales-title">Resumen de ventas · ${formatMonthYear(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1)}</h4>
+      <div class="prod-kpi-row">
+        <div class="prod-kpi-card">
+          <small>Ventas del mes</small>
+          <strong>${formatCurrency(monthTotal)}</strong>
+          <span>${monthOrders.length} ${monthOrders.length === 1 ? 'pedido' : 'pedidos'}</span>
+        </div>
+        <div class="prod-kpi-card">
+          <small>Cobrado</small>
+          <strong class="prod-val-paid">${formatCurrency(monthPaid)}</strong>
+          <span>Recibido</span>
+        </div>
+        <div class="prod-kpi-card">
+          <small>Por cobrar</small>
+          <strong class="prod-val-due">${formatCurrency(monthDue)}</strong>
+          <span>Saldo pendiente</span>
+        </div>
+      </div>
+
+      ${top3.length ? `
+        <div class="page-card prod-top-card">
+          <h5>Top 3 más pedidos</h5>
+          <div class="prod-top-list">
+            ${top3.map(([name, count]) => `
+              <div class="prod-top-row">
+                <div class="prod-top-label">
+                  <span>${escapeHtml(name)}</span>
+                  <strong>${count}</strong>
+                </div>
+                <div class="prod-top-track">
+                  <div class="prod-top-bar" style="width:${Math.max(10, Math.round((count / topMax) * 100))}%"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+
+  body.querySelectorAll('[data-prange]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      adminState.prodRange = btn.dataset.prange;
+      renderProductionTab(body, rootContainer, allOrders, settings, callbacks);
+    });
+  });
+
+  body.querySelectorAll('[data-prod-toggle]').forEach((el) => {
+    el.addEventListener('click', () => {
+      toggleProductionCheck(el.dataset.prodToggle);
+      renderProductionTab(body, rootContainer, allOrders, settings, callbacks);
+    });
+  });
+
+  body.querySelector('#prodResetChecksBtn')?.addEventListener('click', () => {
+    clearProductionChecks(checkPrefix);
+    callbacks.showToast('Checklist reiniciado', 'info');
+    renderProductionTab(body, rootContainer, allOrders, settings, callbacks);
+  });
+}
+
+// ---------- 3. Catálogo: Stock en Vivo + Editor de Catálogo ----------
+function renderCatalogTab(body, rootContainer, settings, callbacks) {
+  const isStock = adminState.catalogSubTab === 'stock';
+
+  const subNavHtml = `
+    <div class="catalog-subtab-bar" role="tablist" aria-label="Opciones de catálogo">
+      <button type="button" role="tab" aria-selected="${isStock}" class="agenda-pill ${isStock ? 'is-active' : ''}" data-csub="stock">Stock diario</button>
+      <button type="button" role="tab" aria-selected="${!isStock}" class="agenda-pill ${!isStock ? 'is-active' : ''}" data-csub="catalog">Editar catálogo</button>
+    </div>
+  `;
+
+  if (isStock) {
+    const stockProducts = PRODUCTS.filter((p) => p.trackStock).map((p) => getEffectiveProduct(p, settings));
+    const broadcastMsg = buildStockBroadcastMessage(settings);
+
+    body.innerHTML = `
+      ${subNavHtml}
+      <div style="margin-bottom:16px;">
+        <h3 style="margin:0 0 4px; font-family:var(--font-display);">Control de Stock Diario</h3>
+        <p style="margin:0; font-size:0.86rem; color:var(--muted);">
+          Cuando un cliente agenda, se descuenta automáticamente. Al llegar a <strong>0</strong> se marca como “Agotado por hoy”.
+        </p>
+      </div>
+
+      <div class="stock-grid" style="margin-bottom:20px;">
+        ${stockProducts.map((p) => {
+          const qty = getProductStock(p.id) ?? 0;
+          const badgeCls = qty <= 0 ? 'stock-pill--out' : qty <= 3 ? 'stock-pill--low' : 'stock-pill--ok';
+          const badgeTxt = qty <= 0 ? 'Agotado' : qty <= 3 ? `Quedan ${qty}` : `${qty} disp.`;
+          return `
+            <div class="stock-card">
+              <img src="${p.image}" alt="${escapeAttr(p.name)}" decoding="async">
+              <div class="stock-card-info">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <strong>${escapeHtml(p.name)}</strong>
+                  <span class="stock-pill ${badgeCls}">${badgeTxt}</span>
+                </div>
+                <small style="color:var(--muted);">${p.priceLabel}</small>
+                <div class="stock-controls">
+                  <button class="btn btn-ghost btn-sm" data-stk-delta="${p.id}" data-val="-1">−</button>
+                  <input type="number" min="0" class="stock-num-input" data-stk-input="${p.id}" value="${qty}" aria-label="Stock de ${escapeAttr(p.name)}">
+                  <button class="btn btn-ghost btn-sm" data-stk-delta="${p.id}" data-val="1">+</button>
+                  <button class="btn btn-danger btn-sm" data-stk-zero="${p.id}">Agotado (0)</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="page-card" style="background:linear-gradient(135deg, var(--celeste-50) 0%, #FFFFFF 100%);">
+        <h4 style="margin:0 0 6px; font-family:var(--font-display);">Avisar a clientes que ya hay stock disponible</h4>
+        <p style="margin:0 0 10px; font-size:0.84rem; color:var(--muted);">
+          Copia este mensaje listo con tus cantidades actuales o ábrelo en WhatsApp para tu lista de difusión / estados:
+        </p>
+        <textarea class="textarea" id="stockBroadcastBox" style="min-height:130px;">${escapeHtml(broadcastMsg)}</textarea>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
+          <button class="btn btn-primary btn-sm" id="copyStockMsgBtn">Copiar aviso</button>
+          <a class="btn btn-whatsapp btn-sm" href="https://wa.me/?text=${encodeURIComponent(broadcastMsg)}" target="_blank" rel="noopener">Compartir en WhatsApp</a>
+        </div>
+      </div>
+    `;
+
+    body.querySelectorAll('[data-csub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        adminState.catalogSubTab = btn.dataset.csub;
+        renderCatalogTab(body, rootContainer, getSettings(), callbacks);
+      });
+    });
+
+    body.querySelectorAll('[data-stk-delta]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        adjustProductStock(btn.dataset.stkDelta, Number(btn.dataset.val));
+        renderCatalogTab(body, rootContainer, getSettings(), callbacks);
+      });
+    });
+
+    body.querySelectorAll('[data-stk-zero]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setProductStock(btn.dataset.stkZero, 0);
+        callbacks.showToast('Marcado como Agotado (0)', 'info');
+        renderCatalogTab(body, rootContainer, getSettings(), callbacks);
+      });
+    });
+
+    body.querySelectorAll('[data-stk-input]').forEach((input) => {
+      input.addEventListener('change', () => {
+        setProductStock(input.dataset.stkInput, Number(input.value || 0));
+        callbacks.showToast('Stock actualizado', 'success');
+        renderCatalogTab(body, rootContainer, getSettings(), callbacks);
+      });
+    });
+
+    body.querySelector('#copyStockMsgBtn')?.addEventListener('click', async () => {
+      const txt = body.querySelector('#stockBroadcastBox')?.value || broadcastMsg;
+      try {
+        await navigator.clipboard.writeText(txt);
+        callbacks.showToast('Aviso de stock copiado', 'success');
+      } catch {
+        callbacks.showToast('Selecciona y copia el texto manualmente', 'info');
+      }
+    });
+    return;
+  }
+
+  // Subpestaña: Editar catálogo (precios, fotos, nombres, pausar)
+  const overrides = settings.productOverrides || {};
+  const filters = [
+    { id: 'all', label: 'Todos' },
+    { id: 'pasteles', label: 'Pasteles' },
+    { id: 'postres', label: 'Postres' },
+    { id: 'temporada', label: 'Temporada' },
+    { id: 'eventos', label: 'Eventos' }
+  ];
+
+  const editableProducts = PRODUCTS
+    .filter((p) => !p.comingSoon && (adminState.catalogFilter === 'all' || p.category === adminState.catalogFilter))
+    .map((p) => getEffectiveProduct(p, settings));
+
+  const summarizePrice = (p) => {
+    if (Array.isArray(p.sizes) && p.sizes.length > 1) {
+      return p.sizes.map((s) => `${s.label.split('·')[0].trim()} ${formatCurrency(s.price)}`).join(' · ');
+    }
+    return p.priceLabel || formatCurrency(p.price);
+  };
+
+  body.innerHTML = `
+    ${subNavHtml}
+    <div style="margin-bottom:12px;">
+      <h3 style="margin:0 0 4px; font-family:var(--font-display);">Editor de catálogo</h3>
       <p style="margin:0; font-size:0.86rem; color:var(--muted);">
-        Cuando un cliente agenda, se descuenta automáticamente. Al llegar a <strong>0</strong> se marca como “Agotado por hoy”.
+        Cambia precios, fotos, nombres o pausa productos. Los cambios se aplican al instante en toda la tienda.
       </p>
     </div>
 
-    <div class="stock-grid" style="margin-bottom:20px;">
-      ${stockProducts.map((p) => {
-        const qty = getProductStock(p.id) ?? 0;
-        const badgeCls = qty <= 0 ? 'stock-pill--out' : qty <= 3 ? 'stock-pill--low' : 'stock-pill--ok';
-        const badgeTxt = qty <= 0 ? 'Agotado' : qty <= 3 ? `Quedan ${qty}` : `${qty} disp.`;
+    <div class="catalog-filter-row" role="tablist" aria-label="Filtrar catálogo">
+      ${filters.map((f) => `
+        <button type="button" role="tab" aria-selected="${adminState.catalogFilter === f.id}" class="agenda-pill ${adminState.catalogFilter === f.id ? 'is-active' : ''}" data-cfilter="${f.id}">${escapeHtml(f.label)}</button>
+      `).join('')}
+    </div>
+
+    <div class="catalog-edit-grid">
+      ${editableProducts.map((p) => {
+        const hasOv = Boolean(overrides[p.id]);
         return `
-          <div class="stock-card">
-            <img src="${p.image}" alt="${escapeAttr(p.name)}">
-            <div class="stock-card-info">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <div class="catalog-edit-card ${p.paused ? 'is-paused' : ''}">
+            <img src="${p.image}" alt="${escapeAttr(p.name)}" decoding="async">
+            <div class="catalog-edit-info">
+              <div class="catalog-edit-top">
                 <strong>${escapeHtml(p.name)}</strong>
-                <span class="stock-pill ${badgeCls}">${badgeTxt}</span>
+                <div class="catalog-edit-badges">
+                  ${hasOv ? '<span class="stock-pill stock-pill--info">Personalizado</span>' : ''}
+                  <span class="stock-pill ${p.paused ? 'stock-pill--out' : 'stock-pill--ok'}">${p.paused ? 'Pausado' : 'Activo'}</span>
+                </div>
               </div>
-              <small style="color:var(--muted);">${p.priceLabel}</small>
-              <div class="stock-controls">
-                <button class="btn btn-ghost btn-sm" data-stk-delta="${p.id}" data-val="-1">−</button>
-                <input type="number" min="0" class="stock-num-input" data-stk-input="${p.id}" value="${qty}" aria-label="Stock de ${escapeAttr(p.name)}">
-                <button class="btn btn-ghost btn-sm" data-stk-delta="${p.id}" data-val="1">+</button>
-                <button class="btn btn-danger btn-sm" data-stk-zero="${p.id}">Agotado (0)</button>
+              <small class="catalog-edit-prices">${escapeHtml(summarizePrice(p))}</small>
+              <div class="catalog-edit-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-ep-open="${p.id}">Editar</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-ep-toggle="${p.id}">${p.paused ? 'Activar' : 'Pausar'}</button>
               </div>
             </div>
           </div>
         `;
       }).join('')}
     </div>
-
-    <div class="page-card" style="background:linear-gradient(135deg, var(--celeste-50) 0%, #FFFFFF 100%);">
-      <h4 style="margin:0 0 6px; font-family:var(--font-display);">📣 Avisar a clientes que ya hay stock disponible</h4>
-      <p style="margin:0 0 10px; font-size:0.84rem; color:var(--muted);">
-        Copia este mensaje listo con tus cantidades actuales o ábrelo en WhatsApp para tu lista de difusión / estados:
-      </p>
-      <textarea class="textarea" id="stockBroadcastBox" style="min-height:130px;">${escapeHtml(broadcastMsg)}</textarea>
-      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
-        <button class="btn btn-primary btn-sm" id="copyStockMsgBtn">📋 Copiar aviso</button>
-        <a class="btn btn-whatsapp btn-sm" href="https://wa.me/?text=${encodeURIComponent(broadcastMsg)}" target="_blank" rel="noopener">📲 Compartir en WhatsApp</a>
-      </div>
-    </div>
   `;
 
-  body.querySelectorAll('[data-stk-delta]').forEach((btn) => {
+  body.querySelectorAll('[data-csub]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      adjustProductStock(btn.dataset.stkDelta, Number(btn.dataset.val));
-      renderStockTab(body, rootContainer, getSettings(), callbacks);
+      adminState.catalogSubTab = btn.dataset.csub;
+      renderCatalogTab(body, rootContainer, getSettings(), callbacks);
     });
   });
 
-  body.querySelectorAll('[data-stk-zero]').forEach((btn) => {
+  body.querySelectorAll('[data-cfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      setProductStock(btn.dataset.stkZero, 0);
-      callbacks.showToast('Marcado como Agotado (0)', 'info');
-      renderStockTab(body, rootContainer, getSettings(), callbacks);
+      adminState.catalogFilter = btn.dataset.cfilter;
+      renderCatalogTab(body, rootContainer, getSettings(), callbacks);
     });
   });
 
-  body.querySelectorAll('[data-stk-input]').forEach((input) => {
-    input.addEventListener('change', () => {
-      setProductStock(input.dataset.stkInput, Number(input.value || 0));
-      callbacks.showToast('Stock actualizado ✅', 'success');
-      renderStockTab(body, rootContainer, getSettings(), callbacks);
-    });
+  body.querySelectorAll('[data-ep-open]').forEach((btn) => {
+    btn.addEventListener('click', () => openEditProductModal(btn.dataset.epOpen, body, rootContainer, callbacks));
   });
 
-  body.querySelector('#copyStockMsgBtn')?.addEventListener('click', async () => {
-    const txt = body.querySelector('#stockBroadcastBox')?.value || broadcastMsg;
-    try {
-      await navigator.clipboard.writeText(txt);
-      callbacks.showToast('📋 Aviso de stock copiado', 'success');
-    } catch {
-      callbacks.showToast('Selecciona y copia el texto manualmente', 'info');
-    }
+  body.querySelectorAll('[data-ep-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.epToggle;
+      const cur = getEffectiveProduct(PRODUCTS.find((x) => x.id === id), getSettings());
+      saveProductOverride(id, { paused: !cur.paused });
+      callbacks.showToast(cur.paused ? 'Producto activado en la tienda' : 'Producto pausado', 'info');
+      renderCatalogTab(body, rootContainer, getSettings(), callbacks);
+    });
   });
+}
+
+function openEditProductModal(productId, body, rootContainer, callbacks) {
+  const base = PRODUCTS.find((p) => p.id === productId);
+  if (!base) return;
+  const settings = getSettings();
+  const ov = settings.productOverrides?.[productId] || {};
+  const effective = getEffectiveProduct(base, settings);
+  const root = document.getElementById('modalRoot');
+  const hasMultiSizes = Array.isArray(effective.sizes) && effective.sizes.length > 1;
+  let customPhoto = ov.image || '';
+
+  const render = () => {
+    const previewImg = customPhoto || base.image;
+    root.innerHTML = `
+      <div class="modal-backdrop" id="epBg">
+        <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Editar producto">
+          <div class="modal-header">
+            <h3>Editar producto</h3>
+            <button class="modal-close" id="epClose" aria-label="Cerrar">×</button>
+          </div>
+          <form id="epForm" class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+            <div class="field-group">
+              <label class="field-label" for="epName">Nombre</label>
+              <input class="input" type="text" id="epName" value="${escapeAttr(effective.name)}" required>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="epSubtitle">Descripción corta</label>
+              <input class="input" type="text" id="epSubtitle" value="${escapeAttr(effective.subtitle || '')}">
+            </div>
+
+            ${hasMultiSizes ? `
+              <div class="field-group">
+                <span class="field-label">Precios por tamaño ($)</span>
+                <div class="ep-sizes-grid">
+                  ${effective.sizes.map((sz) => `
+                    <div class="ep-size-row">
+                      <label for="epSz_${sz.id}">${escapeHtml(sz.label)}</label>
+                      <input class="input" type="number" step="0.01" min="0" id="epSz_${sz.id}" data-ep-size-price="${sz.id}" value="${Number(sz.price || 0).toFixed(2)}" required>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : `
+              <div class="field-group">
+                <label class="field-label" for="epPrice">Precio ($)</label>
+                <input class="input" type="number" step="0.01" min="0" id="epPrice" value="${Number(effective.price || 0).toFixed(2)}" required>
+              </div>
+            `}
+
+            <div class="field-group">
+              <label class="field-label">Foto del producto</label>
+              <div class="quoter-upload-row">
+                <label class="upload-drop" for="epPhotoInput" style="flex:1;">
+                  <img class="upload-preview-thumb" src="${previewImg}" alt="Vista previa">
+                  <div class="upload-drop-info">
+                    <strong>${customPhoto ? 'Foto personalizada cargada' : 'Cambiar foto'}</strong>
+                    <small>JPG o PNG · Se optimiza automáticamente</small>
+                  </div>
+                  <input type="file" id="epPhotoInput" accept="image/*" class="sr-only">
+                </label>
+                ${customPhoto ? '<button type="button" class="btn btn-ghost btn-sm" id="epRemovePhotoBtn">Quitar</button>' : ''}
+              </div>
+            </div>
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="epActive" ${effective.paused ? '' : 'checked'}>
+              <span>Disponible en la tienda</span>
+            </label>
+          </form>
+          <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+            ${Object.keys(ov).length ? '<button type="button" class="btn btn-ghost btn-sm" id="epResetBtn">Restaurar original</button>' : '<span></span>'}
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-ghost btn-sm" id="epCancelBtn">Cancelar</button>
+              <button type="submit" form="epForm" class="btn btn-primary">Guardar cambios</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#epClose')?.addEventListener('click', close);
+    root.querySelector('#epCancelBtn')?.addEventListener('click', close);
+    root.querySelector('#epBg')?.addEventListener('click', (e) => { if (e.target.id === 'epBg') close(); });
+
+    root.querySelector('#epPhotoInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        customPhoto = await compressImageFile(file, 720, 0.78);
+        callbacks.showToast('Foto lista para guardar', 'success');
+        const img = root.querySelector('.upload-preview-thumb');
+        if (img) img.src = customPhoto;
+      } catch {
+        callbacks.showToast('No pudimos leer esa imagen.', 'warn');
+      }
+    });
+
+    root.querySelector('#epRemovePhotoBtn')?.addEventListener('click', () => {
+      customPhoto = '';
+      render();
+    });
+
+    root.querySelector('#epResetBtn')?.addEventListener('click', () => {
+      resetProductOverride(productId);
+      callbacks.onOrdersUpdated();
+      callbacks.showToast('Producto restaurado al original', 'info');
+      close();
+      renderCatalogTab(body, rootContainer, getSettings(), callbacks);
+    });
+
+    root.querySelector('#epForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const patch = {
+        name: root.querySelector('#epName').value.trim(),
+        subtitle: root.querySelector('#epSubtitle').value.trim(),
+        paused: !root.querySelector('#epActive').checked
+      };
+      if (customPhoto) patch.image = customPhoto;
+      else patch.image = '';
+
+      if (hasMultiSizes) {
+        const sizePrices = {};
+        root.querySelectorAll('[data-ep-size-price]').forEach((inp) => {
+          sizePrices[inp.dataset.epSizePrice] = Number(inp.value || 0);
+        });
+        patch.sizePrices = sizePrices;
+      } else {
+        patch.price = Number(root.querySelector('#epPrice').value || 0);
+      }
+
+      saveProductOverride(productId, patch);
+      callbacks.onOrdersUpdated();
+      callbacks.showToast('Cambios guardados en la tienda', 'success');
+      close();
+      renderCatalogTab(body, rootContainer, getSettings(), callbacks);
+    });
+  };
+
+  render();
 }
 
 // ---------- 4. Recordatorios ----------
@@ -1469,7 +1954,7 @@ function openSettingsModal(rootContainer, callbacks) {
           <hr style="border:0; border-top:1px solid var(--border); margin:2px 0;">
 
           <div class="field-group">
-            <label class="field-label" for="stTplBalance">Plantilla recordatorio saldo 50%</label>
+            <label class="field-label" for="stTplBalance">Plantilla recordatorio de saldo pendiente</label>
             <textarea class="textarea" id="stTplBalance">${escapeHtml(settings.templates.balance_reminder)}</textarea>
           </div>
           <div class="field-group">
@@ -1482,6 +1967,13 @@ function openSettingsModal(rootContainer, callbacks) {
           </div>
 
           <hr style="border:0; border-top:1px solid var(--border); margin:2px 0;">
+
+          <div style="background:var(--celeste-50); border:1px solid var(--border); border-radius:12px; padding:12px;">
+            <strong style="display:block; margin-bottom:4px; font-family:var(--font-display);">Sincronización en la nube (Supabase)</strong>
+            <p style="margin:0; font-size:0.84rem; color:var(--muted);">
+              Estado actual: Modo local + enlaces mágicos de WhatsApp. Cuando crees tu cuenta gratis en supabase.com, podremos activar la sincronización en tiempo real aquí.
+            </p>
+          </div>
 
           <div>
             <h4 style="margin:0 0 8px; font-family:var(--font-display);">Respaldos y datos</h4>

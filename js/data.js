@@ -3,7 +3,7 @@
 export const HERO_BANNER = {
   title: '¿Ya tienes pastel para ese cumpleaños?',
   subtitle: 'Personaliza tu pastel ideal o descubre nuestros postres frescos bajo pedido.',
-  image: './assets/hero-banner.png'
+  image: './assets/hero-banner.webp'
 };
 
 export const CATEGORIES = [
@@ -43,7 +43,7 @@ export const CATEGORIES = [
     id: 'eventos',
     name: 'Mesas de Eventos',
     shortName: 'Eventos',
-    image: './assets/mesas-eventos.png',
+    image: './assets/mesas-eventos.webp',
     emoji: '',
     desc: 'Bocaditos dulces y salados para tus celebraciones'
   }
@@ -491,7 +491,7 @@ export const PRODUCTS = [
     isBox: false,
     isClosedPackage: true,
     isEvent: false,
-    image: './assets/hero-banner.png',
+    image: './assets/hero-banner.webp',
     sizes: [
       { id: 'kit', label: 'Kit completo familiar', price: 18.00 }
     ],
@@ -603,7 +603,7 @@ export const PRODUCTS = [
     isBox: true,
     isEvent: true,
     requiresDeposit: false,
-    image: './assets/mesas-eventos.png',
+    image: './assets/mesas-eventos.webp',
     sizes: [
       { id: 'p20', label: 'Paquete Íntimo · 20 bocaditos', price: 45.00, requiredTotal: 20 },
       { id: 'p40', label: 'Paquete Fiesta · 40 bocaditos', price: 85.00, requiredTotal: 40 },
@@ -887,7 +887,7 @@ export function createSeedOrders() {
         {
           productId: 'mesa-eventos',
           name: 'Mesa de Eventos Mishu-K',
-          image: './assets/mesas-eventos.png',
+          image: './assets/mesas-eventos.webp',
           sizeLabel: 'Paquete Fiesta · 40 bocaditos',
           unitPrice: 85.00,
           qty: 1,

@@ -18,7 +18,8 @@ const KEYS = {
   cart: 'mishuk_cart_v1',
   celebrations: 'mishuk_celebrations_v1',
   stock: 'mishuk_stock_v2',
-  reviews: 'mishuk_reviews_v2'
+  reviews: 'mishuk_reviews_v2',
+  productionChecks: 'mishuk_prod_checks_v1'
 };
 
 // ---------- Fechas locales (NUNCA usar new Date("YYYY-MM-DD")) ----------
@@ -168,6 +169,7 @@ export function getSettings() {
     blockedDates: Array.isArray(stored.blockedDates) ? stored.blockedDates : [],
     cakeTimeSlots: Array.isArray(stored.cakeTimeSlots) && stored.cakeTimeSlots.length ? stored.cakeTimeSlots : DEFAULT_SETTINGS.cakeTimeSlots,
     dessertTimeSlots: Array.isArray(stored.dessertTimeSlots) && stored.dessertTimeSlots.length ? stored.dessertTimeSlots : DEFAULT_SETTINGS.dessertTimeSlots,
+    productOverrides: (stored.productOverrides && typeof stored.productOverrides === 'object') ? stored.productOverrides : {},
     templates: {
       ...DEFAULT_TEMPLATES,
       ...(stored.templates || {})
@@ -189,22 +191,67 @@ export function saveSettings(patch) {
   return next;
 }
 
-// ---------- Precios dinámicos desde Ajustes ----------
+export function saveProductOverride(productId, patch) {
+  const current = getSettings();
+  const prevOv = current.productOverrides?.[productId] || {};
+  const nextOv = { ...prevOv, ...patch };
+  return saveSettings({
+    productOverrides: {
+      ...current.productOverrides,
+      [productId]: nextOv
+    }
+  });
+}
+
+export function resetProductOverride(productId) {
+  const current = getSettings();
+  const nextOverrides = { ...(current.productOverrides || {}) };
+  delete nextOverrides[productId];
+  return saveSettings({ productOverrides: nextOverrides });
+}
+
+// ---------- Checklist de Producción ----------
+export function getProductionChecks() {
+  const val = readJSON(KEYS.productionChecks, {});
+  return (val && typeof val === 'object') ? val : {};
+}
+
+export function toggleProductionCheck(key) {
+  const checks = { ...getProductionChecks() };
+  if (checks[key]) delete checks[key];
+  else checks[key] = true;
+  writeJSON(KEYS.productionChecks, checks);
+  return Boolean(checks[key]);
+}
+
+export function clearProductionChecks(prefix = '') {
+  if (!prefix) {
+    writeJSON(KEYS.productionChecks, {});
+    return;
+  }
+  const checks = { ...getProductionChecks() };
+  Object.keys(checks).forEach((k) => {
+    if (k.startsWith(prefix)) delete checks[k];
+  });
+  writeJSON(KEYS.productionChecks, checks);
+}
+
+// ---------- Precios dinámicos desde Ajustes + overrides del Catálogo ----------
 export function getEffectiveProduct(product, settings = getSettings()) {
   if (!product) return product;
+  let effective = product;
   if (product.usesCuchareablePrice) {
     const p = Number(settings.cuchareablePrice ?? product.price);
-    return {
+    effective = {
       ...product,
       price: p,
       priceLabel: formatCurrency(p),
       sizes: (product.sizes || []).map((s) => ({ ...s, price: p }))
     };
-  }
-  if (product.usesTartaVascaPrice) {
+  } else if (product.usesTartaVascaPrice) {
     const slice = Number(settings.tartaVascaSlicePrice ?? 4.50);
     const whole = Number(settings.tartaVascaWholePrice ?? 28.00);
-    return {
+    effective = {
       ...product,
       price: slice,
       priceLabel: `Desde ${formatCurrency(slice)}`,
@@ -214,7 +261,46 @@ export function getEffectiveProduct(product, settings = getSettings()) {
       ]
     };
   }
-  return product;
+
+  const ov = settings.productOverrides?.[product.id];
+  if (ov && typeof ov === 'object') {
+    const next = {
+      ...effective,
+      paused: Boolean(ov.paused)
+    };
+    if (typeof ov.name === 'string' && ov.name.trim()) next.name = ov.name.trim();
+    if (typeof ov.subtitle === 'string' && ov.subtitle.trim()) next.subtitle = ov.subtitle.trim();
+    if (typeof ov.image === 'string' && ov.image.trim()) next.image = ov.image.trim();
+
+    if (ov.sizePrices && typeof ov.sizePrices === 'object' && Array.isArray(next.sizes) && next.sizes.length) {
+      next.sizes = next.sizes.map((s) => {
+        const raw = ov.sizePrices[s.id];
+        if (raw !== undefined && raw !== '' && Number.isFinite(Number(raw))) {
+          return { ...s, price: Number(raw) };
+        }
+        return s;
+      });
+      const minPrice = Math.min(...next.sizes.map((s) => Number(s.price || 0)));
+      next.price = minPrice;
+      next.priceLabel = next.sizes.length > 1 ? `Desde ${formatCurrency(minPrice)}` : formatCurrency(minPrice);
+    } else if (ov.price !== undefined && ov.price !== '' && Number.isFinite(Number(ov.price))) {
+      const p = Number(ov.price);
+      next.price = p;
+      next.priceLabel = formatCurrency(p);
+      if (Array.isArray(next.sizes) && next.sizes.length === 1) {
+        next.sizes = [{ ...next.sizes[0], price: p }];
+      }
+    }
+    return next;
+  }
+
+  return effective;
+}
+
+export function getEffectiveCakeTiers(settings = getSettings()) {
+  const cakeProd = PRODUCTS.find((p) => p.id === 'pastel-personalizado');
+  if (!cakeProd) return [];
+  return getEffectiveProduct(cakeProd, settings).sizes || [];
 }
 
 // ---------- Compresión de imágenes (fotos de referencia y comprobantes) ----------
@@ -1058,7 +1144,8 @@ export function exportBackupJSON() {
     celebrations: getCelebrations(),
     customers: getCustomers(),
     stock: getStockMap(),
-    reviews: getReviews()
+    reviews: getReviews(),
+    productionChecks: getProductionChecks()
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   triggerDownload(blob, `mishuk-respaldo-${todayYMD()}.json`);
@@ -1071,6 +1158,7 @@ export function importBackupJSON(jsonText) {
   if (parsed.customers && typeof parsed.customers === 'object') writeJSON(KEYS.customers, parsed.customers);
   if (parsed.stock && typeof parsed.stock === 'object') writeJSON(KEYS.stock, { ...DEFAULT_STOCK, ...parsed.stock });
   if (Array.isArray(parsed.reviews)) writeJSON(KEYS.reviews, parsed.reviews);
+  if (parsed.productionChecks && typeof parsed.productionChecks === 'object') writeJSON(KEYS.productionChecks, parsed.productionChecks);
   if (parsed.settings && typeof parsed.settings === 'object') writeJSON(KEYS.settings, { ...DEFAULT_SETTINGS, ...parsed.settings });
   return {
     ordersCount: getOrders().length,

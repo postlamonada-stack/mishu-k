@@ -12,6 +12,7 @@ import {
 import {
   getSettings,
   getEffectiveProduct,
+  getEffectiveCakeTiers,
   getProductStock,
   getCartQtyForProduct,
   getCartTotals,
@@ -28,6 +29,21 @@ import { buildWhatsAppQuoteUrl } from './notifications.js';
 let selectedFlavorIdx = 0;
 let postresSubView = 'hub'; // 'hub' | 'cuchareables' | 'porcion'
 let pastelesTab = 'cotizador'; // 'cotizador' | 'trabajos'
+let temporadaFilter = 'all'; // 'all' | 'navidad' | 'madre' | 'especiales'
+let eventQuoteState = {
+  sizeId: 'p20',
+  mixCounts: {},
+  theme: '',
+  notes: ''
+};
+function resetEventQuoteState() {
+  eventQuoteState = {
+    sizeId: 'p20',
+    mixCounts: {},
+    theme: '',
+    notes: ''
+  };
+}
 let cakeQuoteState = {
   tierId: 'p8_10',
   flavor: 'Vainilla',
@@ -64,7 +80,7 @@ export function renderStorefront(container, callbacks) {
     <div class="container">
       <!-- 1. Hero Banner único y limpio -->
       <section class="hero-single" aria-label="Inicio Mishu-K">
-        <img class="hero-bg" src="${HERO_BANNER.image}" alt="${escapeAttr(HERO_BANNER.title)}">
+        <img class="hero-bg" src="${HERO_BANNER.image}" alt="${escapeAttr(HERO_BANNER.title)}" fetchpriority="high" decoding="async">
         <div class="hero-scrim"></div>
         <div class="hero-content">
           <h1>${escapeHtml(HERO_BANNER.title)}</h1>
@@ -98,7 +114,7 @@ export function renderStorefront(container, callbacks) {
           ${CATEGORIES.map((c) => `
             <button class="cat-card" data-open-cat="${c.id}">
               <div class="cat-thumb">
-                <img src="${c.image}" alt="${escapeAttr(c.name)}" loading="lazy">
+                <img src="${c.image}" alt="${escapeAttr(c.name)}" loading="lazy" decoding="async">
               </div>
               <span class="cat-title">${escapeHtml(c.shortName)}</span>
               <small class="cat-desc">${escapeHtml(c.desc)}</small>
@@ -171,6 +187,16 @@ export function renderCategoryPage(container, categoryId, callbacks) {
     renderPostresPage(container, cat, settings, callbacks);
     return;
   }
+  if (cat.id === 'eventos') {
+    resetEventQuoteState();
+    renderEventosPage(container, cat, settings, callbacks);
+    return;
+  }
+  if (cat.id === 'temporada') {
+    temporadaFilter = 'all';
+    renderTemporadaPage(container, cat, settings, callbacks);
+    return;
+  }
 
   const items = PRODUCTS
     .filter((p) => p.category === cat.id)
@@ -210,9 +236,14 @@ export function renderCategoryPage(container, categoryId, callbacks) {
 // ---------- Subpágina: PASTELES PERSONALIZADOS (2 pestañas: Cotizador todo-en-uno | Otros trabajos) ----------
 function renderPastelesPage(container, cat, settings, callbacks) {
   const isQuoter = pastelesTab === 'cotizador';
+  const baseCakeProd = PRODUCTS.find((p) => p.id === 'pastel-personalizado');
+  const effCakeProd = getEffectiveProduct(baseCakeProd, settings);
+  const cakeTiers = getEffectiveCakeTiers(settings);
+  const miniTier = cakeTiers.find((t) => t.fixedRecipe) || cakeTiers[0];
+  const isCakePaused = Boolean(effCakeProd?.paused);
   const currentTier = cakeQuoteState.tierId === 'custom_wa'
     ? null
-    : (CAKE_TIERS.find((t) => t.id === cakeQuoteState.tierId) || CAKE_TIERS[1]);
+    : (cakeTiers.find((t) => t.id === cakeQuoteState.tierId) || cakeTiers[1] || cakeTiers[0]);
   const isCustomWa = cakeQuoteState.tierId === 'custom_wa';
   const isFixedMini = Boolean(currentTier?.fixedRecipe);
 
@@ -287,6 +318,13 @@ function renderPastelesPage(container, cat, settings, callbacks) {
         <a class="btn btn-whatsapp btn-lg btn-block" id="cqWaSendBtn" href="${buildCustomWaUrl()}" target="_blank" rel="noopener">
           Enviar mi cotización por WhatsApp
         </a>
+      ` : isCakePaused ? `
+        <div class="allergen-danger-box" style="margin:8px 0;">
+          No disponible temporalmente. Escríbenos por WhatsApp para consultar próximas fechas.
+        </div>
+        <a class="btn btn-whatsapp btn-lg btn-block" href="${buildCustomWaUrl()}" target="_blank" rel="noopener">
+          Consultar por WhatsApp
+        </a>
       ` : `
         <div class="quote-qty-row">
           <span>Cantidad</span>
@@ -350,7 +388,7 @@ function renderPastelesPage(container, cat, settings, callbacks) {
                 </div>
               </div>
               <div class="quoter-tier-grid" role="radiogroup" aria-label="Tamaño del pastel">
-                ${CAKE_TIERS.map((t) => {
+                ${cakeTiers.map((t) => {
                   const selected = cakeQuoteState.tierId === t.id;
                   return `
                     <div class="quoter-tier-card ${selected ? 'is-selected' : ''}" data-tier-id="${t.id}" role="radio" aria-checked="${selected}" tabindex="0">
@@ -384,7 +422,7 @@ function renderPastelesPage(container, cat, settings, callbacks) {
 
               ${isFixedMini ? `
                 <div class="allergen-info-box">
-                  <strong>Receta fija Mini (2 porciones · $8.00):</strong><br>
+                  <strong>Receta fija Mini (2 porciones · ${formatCurrency(miniTier?.price ?? currentTier.price)}):</strong><br>
                   Bizcocho: <strong>${escapeHtml(currentTier.fixedFlavor || 'Vainilla')}</strong> · Relleno: <strong>${escapeHtml(currentTier.fixedFilling || 'Manjar (fijo)')}</strong> (diseño súper sencillo).
                 </div>
               ` : `
@@ -475,7 +513,7 @@ function renderPastelesPage(container, cat, settings, callbacks) {
             ${CAKE_GALLERY.map((g) => `
               <figure class="cake-gallery-card" data-gal-img="${g.image}" data-gal-title="${escapeAttr(g.title)}" role="button" tabindex="0">
                 <div class="cake-gallery-media">
-                  <img src="${g.image}" alt="${escapeAttr(g.title)}" loading="lazy">
+                  <img src="${g.image}" alt="${escapeAttr(g.title)}" loading="lazy" decoding="async">
                   <span class="gallery-zoom-tag">Ver foto</span>
                 </div>
                 <figcaption>
@@ -516,8 +554,8 @@ function renderPastelesPage(container, cat, settings, callbacks) {
       const liveFilling = isFixedMini ? (currentTier.fixedFilling || 'Manjar (fijo)') : cakeQuoteState.filling;
       addToCart({
         productId: 'pastel-personalizado',
-        name: 'Pastel Personalizado',
-        image: './assets/pastel-coquette.jpg',
+        name: effCakeProd?.name || 'Pastel Personalizado',
+        image: effCakeProd?.image || './assets/pastel-coquette.jpg',
         sizeLabel: currentTier.label,
         unitPrice: Number(currentTier.price),
         qty: Math.max(1, cakeQuoteState.qty),
@@ -767,10 +805,11 @@ function renderPostresPage(container, cat, settings, callbacks) {
         pillBg: '#DCF1FB',
         dot: '#3E82AA'
       };
+      const isPaused = Boolean(active.paused);
       const totalStock = getProductStock(active.id) ?? 0;
       const inCart = getCartQtyForProduct(active.id);
-      const maxAddable = Math.max(0, totalStock - inCart);
-      const soldOut = maxAddable <= 0;
+      const maxAddable = isPaused ? 0 : Math.max(0, totalStock - inCart);
+      const soldOut = isPaused || maxAddable <= 0;
       if (soldOut) quickQty = 0;
       else quickQty = Math.min(Math.max(1, quickQty), maxAddable);
 
@@ -853,7 +892,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
                 style="background:${theme.accent}; box-shadow:0 8px 20px rgba(0,0,0,0.14);"
                 ${soldOut ? 'disabled' : ''}
               >
-                ${soldOut ? (totalStock <= 0 ? 'Agotado por hoy' : 'Máximo en carrito') : `Agregar al pedido · ${formatCurrency(lineTotal)}`}
+                ${soldOut ? (isPaused ? 'No disponible temporalmente' : totalStock <= 0 ? 'Agotado por hoy' : 'Máximo en carrito') : `Agregar al pedido · ${formatCurrency(lineTotal)}`}
               </button>
             </div>
             <button type="button" class="flavor-customize-link" id="pickFlavorBtn" style="color:${theme.accent};">
@@ -949,7 +988,7 @@ function renderPostresPage(container, cat, settings, callbacks) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const prod = otherDesserts.find((x) => x.id === btn.dataset.quickAdd);
-      if (!prod) return;
+      if (!prod || prod.paused) return;
       const totalStock = prod.trackStock ? (getProductStock(prod.id) ?? 0) : null;
       const inCart = prod.trackStock ? getCartQtyForProduct(prod.id) : 0;
       if (prod.trackStock && inCart >= totalStock) {
@@ -984,6 +1023,9 @@ function renderPostresPage(container, cat, settings, callbacks) {
 }
 
 function renderStockBadge(product) {
+  if (product.paused) {
+    return '<span class="stock-pill stock-pill--out">No disponible hoy</span>';
+  }
   if (product.comingSoon) {
     return '<span class="stock-pill stock-pill--low">Próximamente</span>';
   }
@@ -999,10 +1041,11 @@ function renderStockBadge(product) {
 }
 
 function renderProductCard(p, opts = {}) {
+  const isPaused = Boolean(p.paused);
   const stock = p.trackStock ? (getProductStock(p.id) ?? 0) : null;
-  const isSoldOut = p.trackStock && stock <= 0;
+  const isSoldOut = isPaused || (p.trackStock && stock <= 0);
   const hasNutWarning = Boolean(p.allergenWarning);
-  const canQuickAdd = Boolean(opts.showQuickAdd) && !isSoldOut && !p.comingSoon && !p.isBox;
+  const canQuickAdd = Boolean(opts.showQuickAdd) && !isSoldOut && !p.comingSoon && !p.isBox && (!p.sizes || p.sizes.length <= 1);
 
   return `
     <article
@@ -1013,7 +1056,7 @@ function renderProductCard(p, opts = {}) {
       aria-label="${p.comingSoon ? 'Ver detalles de' : 'Personalizar'} ${escapeAttr(p.name)}"
     >
       <div class="product-media">
-        <img src="${p.image}" alt="${escapeAttr(p.name)}" loading="lazy">
+        <img src="${p.image}" alt="${escapeAttr(p.name)}" loading="lazy" decoding="async">
         ${p.badge ? `<span class="product-badge">${escapeHtml(p.badge)}</span>` : ''}
       </div>
       <div class="product-body">
@@ -1021,6 +1064,7 @@ function renderProductCard(p, opts = {}) {
         <p>${escapeHtml(p.subtitle)}</p>
         <div class="product-card-meta-row">
           ${renderStockBadge(p)}
+          ${p.isClosedPackage ? '<span class="allergen-chip">Paquete cerrado</span>' : ''}
           ${hasNutWarning ? '<span class="allergen-chip allergen-chip--danger">Maní / Pistacho</span>' : ''}
           ${!hasNutWarning && p.allergens?.some((a) => a.includes('Lácteos')) ? '<span class="allergen-chip">Lácteos</span>' : ''}
           ${p.allergens?.some((a) => a.includes('Rompope')) ? '<span class="allergen-chip">Rompope</span>' : ''}
@@ -1029,11 +1073,442 @@ function renderProductCard(p, opts = {}) {
           <span class="price-tag">${p.priceLabel}</span>
           ${canQuickAdd
             ? `<button type="button" class="add-pill add-pill--btn" data-quick-add="${p.id}">+ Agregar</button>`
-            : `<span class="add-pill">${p.comingSoon ? 'Ver más' : isSoldOut ? 'Agotado' : '+ Elegir'}</span>`}
+            : `<span class="add-pill">${p.comingSoon ? 'Ver más' : isPaused ? 'Pausado' : isSoldOut ? 'Agotado' : '+ Elegir'}</span>`}
         </div>
       </div>
     </article>
   `;
+}
+
+// ---------- Subpágina: MESAS DE EVENTOS (Banner + Constructor interactivo) ----------
+function renderEventosPage(container, cat, settings, callbacks) {
+  const baseEvent = PRODUCTS.find((p) => p.id === 'mesa-eventos');
+  if (!baseEvent) return;
+  const effEvent = getEffectiveProduct(baseEvent, settings);
+  const sizes = effEvent.sizes || [];
+  const mixItems = effEvent.mixItems || [];
+  const isPaused = Boolean(effEvent.paused);
+
+  const isCustomWa = eventQuoteState.sizeId === 'custom_wa';
+  const currentSize = isCustomWa ? null : (sizes.find((s) => s.id === eventQuoteState.sizeId) || sizes[0]);
+  const reqTotal = currentSize?.requiredTotal || 0;
+
+  const ensureMixKeys = () => {
+    mixItems.forEach((m) => {
+      if (eventQuoteState.mixCounts[m.id] === undefined) eventQuoteState.mixCounts[m.id] = 0;
+    });
+  };
+  ensureMixKeys();
+
+  const getCurTotal = () => Object.values(eventQuoteState.mixCounts).reduce((a, b) => a + Number(b || 0), 0);
+
+  const buildEventWaUrl = () => {
+    const mixSummary = mixItems
+      .filter((m) => (eventQuoteState.mixCounts[m.id] || 0) > 0)
+      .map((m) => `${eventQuoteState.mixCounts[m.id]} ${m.label}`)
+      .join(', ');
+    const details = [
+      'Mesa de Eventos (+60 bocaditos o evento grande)',
+      eventQuoteState.theme.trim() ? `Tema / colores: ${eventQuoteState.theme.trim()}` : '',
+      mixSummary ? `Preferencia: ${mixSummary}` : '',
+      eventQuoteState.notes.trim() ? `Notas: ${eventQuoteState.notes.trim()}` : ''
+    ].filter(Boolean).join(' · ');
+    return buildWhatsAppQuoteUrl(details, settings);
+  };
+
+  const renderSummaryInner = () => {
+    const cartCount = getCartTotals(settings).itemCount;
+    const curTotal = getCurTotal();
+    const remaining = Math.max(0, reqTotal - curTotal);
+    const incomplete = !isCustomWa && curTotal !== reqTotal;
+    const mixLines = mixItems.filter((m) => (eventQuoteState.mixCounts[m.id] || 0) > 0);
+
+    return `
+      <div class="quote-summary-head">
+        <span class="quote-eyebrow">Resumen de tu mesa</span>
+        <div class="quote-price-big">${isCustomWa ? 'Por WhatsApp' : formatCurrency(currentSize?.price || 0)}</div>
+      </div>
+
+      <div class="quote-lines">
+        <div class="quote-line">
+          <span>Paquete</span>
+          <strong>${escapeHtml(isCustomWa ? 'Más de 60 bocaditos' : (currentSize?.label || ''))}</strong>
+        </div>
+        ${!isCustomWa ? `
+          <div class="quote-line">
+            <span>Bocaditos elegidos</span>
+            <strong>${curTotal} / ${reqTotal}</strong>
+          </div>
+        ` : ''}
+        ${mixLines.length ? `
+          <div class="event-summary-mix">
+            ${mixLines.map((m) => `<div class="event-summary-mix-row"><span>${escapeHtml(m.label)}</span><strong>${eventQuoteState.mixCounts[m.id]}</strong></div>`).join('')}
+          </div>
+        ` : ''}
+        ${eventQuoteState.theme.trim() ? `
+          <div class="quote-line">
+            <span>Temática</span>
+            <strong>${escapeHtml(eventQuoteState.theme.trim())}</strong>
+          </div>
+        ` : ''}
+      </div>
+
+      ${isCustomWa ? `
+        <div class="quote-deposit-note quote-deposit-note--wa">
+          Envía tu idea por WhatsApp y te armamos una cotización personalizada según tus invitados.
+        </div>
+        <a class="btn btn-whatsapp btn-lg btn-block" href="${buildEventWaUrl()}" target="_blank" rel="noopener">
+          Cotizar evento por WhatsApp
+        </a>
+      ` : isPaused ? `
+        <div class="allergen-danger-box" style="margin:8px 0;">
+          No disponible temporalmente. Escríbenos por WhatsApp para consultar fechas.
+        </div>
+        <a class="btn btn-whatsapp btn-lg btn-block" href="${buildEventWaUrl()}" target="_blank" rel="noopener">
+          Consultar por WhatsApp
+        </a>
+      ` : `
+        <div class="quote-deposit-note">
+          <strong>Pago total (100%)</strong> para agendar tu fecha
+        </div>
+        <button type="button" class="btn btn-primary btn-lg btn-block" id="evAddBtn" ${incomplete ? 'disabled' : ''}>
+          ${incomplete ? `Elige ${remaining} bocaditos más` : `Agregar mesa al pedido · ${formatCurrency(currentSize?.price || 0)}`}
+        </button>
+      `}
+
+      ${cartCount > 0 ? `
+        <button type="button" class="btn btn-secondary btn-sm btn-block" id="evGoCartBtn" style="margin-top:8px;">
+          Ir a mi pedido (${cartCount}) →
+        </button>
+      ` : ''}
+
+      <p class="quote-meta-note">
+        Agendar con al menos 5 días de anticipación<br>
+        Alérgenos: Lácteos · Gluten · Huevo
+      </p>
+    `;
+  };
+
+  const curTotal = getCurTotal();
+
+  container.innerHTML = `
+    <div class="container">
+      <div class="subpage-header">
+        <button class="btn btn-ghost btn-sm" id="backHomeBtn">← Volver al inicio</button>
+        <div class="subpage-title-row">
+          <div>
+            <h1>Mesas de Eventos</h1>
+            <p>${escapeHtml(effEvent.subtitle)}</p>
+          </div>
+        </div>
+      </div>
+
+      <section class="eventos-editorial-banner" aria-label="Presentación Mesas de Eventos">
+        <img src="${effEvent.image}" alt="${escapeAttr(effEvent.name)}" class="eventos-banner-img" decoding="async">
+        <div class="eventos-banner-scrim"></div>
+        <div class="eventos-banner-content">
+          <h2>Arma la mesa dulce y salada ideal para tus invitados</h2>
+          <div class="eventos-chip-row">
+            <span class="eventos-info-chip">Bocaditos dulces y salados</span>
+            <span class="eventos-info-chip">5+ días de anticipación</span>
+            <span class="eventos-info-chip">Pago total (100%)</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="cake-quoter-layout" aria-label="Constructor de Mesa de Eventos">
+        <div class="quoter-steps-col">
+          <!-- Paso 1: Paquete -->
+          <div class="page-card quoter-step-block">
+            <div class="quoter-step-head">
+              <span class="quoter-step-num">1</span>
+              <div>
+                <h2>Elige el paquete</h2>
+                <p>Selecciona la cantidad total de bocaditos para tu celebración</p>
+              </div>
+            </div>
+            <div class="quoter-tier-grid" role="radiogroup" aria-label="Paquete de eventos">
+              ${sizes.map((s) => {
+                const selected = eventQuoteState.sizeId === s.id;
+                return `
+                  <div class="quoter-tier-card ${selected ? 'is-selected' : ''}" data-ev-size="${s.id}" role="radio" aria-checked="${selected}" tabindex="0">
+                    <div class="quoter-tier-top">
+                      <strong>${escapeHtml(s.label)}</strong>
+                      <span class="quoter-tier-price">${formatCurrency(s.price)}</span>
+                    </div>
+                    <small>Combina en grupos de 5 bocaditos</small>
+                  </div>
+                `;
+              }).join('')}
+              <div class="quoter-tier-card quoter-tier-card--wa ${isCustomWa ? 'is-selected' : ''}" data-ev-size="custom_wa" role="radio" aria-checked="${isCustomWa}" tabindex="0">
+                <div class="quoter-tier-top">
+                  <strong>Más de 60 bocaditos / Evento grande</strong>
+                  <span class="quoter-tier-price quoter-tier-price--wa">WhatsApp</span>
+                </div>
+                <small>Cotización a medida para bodas, empresas y eventos grandes</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- Paso 2: Combinación -->
+          ${!isCustomWa ? `
+            <div class="page-card quoter-step-block">
+              <div class="quoter-step-head">
+                <span class="quoter-step-num">2</span>
+                <div style="flex:1;">
+                  <h2>Arma tu combinación</h2>
+                  <p>Elige en múltiplos de 5 hasta completar tu paquete</p>
+                </div>
+                <span class="field-req ${curTotal === reqTotal ? 'is-done' : ''}" id="evMixCounter">${curTotal} / ${reqTotal}</span>
+              </div>
+
+              <div class="mix-progress" style="margin-bottom:12px;">
+                <div class="mix-progress-bar ${curTotal === reqTotal ? 'is-complete' : ''}" id="evMixBar" style="width:${Math.min(100, (curTotal / Math.max(1, reqTotal)) * 100)}%"></div>
+              </div>
+
+              <div class="ev-quick-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="evMixBalancedBtn">Mix equilibrado</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="evMixClearBtn">Limpiar</button>
+              </div>
+
+              <div class="mix-list">
+                ${mixItems.map((m) => {
+                  const c = eventQuoteState.mixCounts[m.id] || 0;
+                  return `
+                    <div class="mix-row ${c > 0 ? 'has-qty' : ''}" data-ev-row="${m.id}">
+                      <span class="mix-row-label">${escapeHtml(m.label)}</span>
+                      <div class="stepper">
+                        <button type="button" data-ev-minus="${m.id}" ${c <= 0 ? 'disabled' : ''} aria-label="Quitar 5 ${escapeAttr(m.label)}">−</button>
+                        <span data-ev-count="${m.id}">${c}</span>
+                        <button type="button" data-ev-plus="${m.id}" ${curTotal + 5 > reqTotal ? 'disabled' : ''} aria-label="Sumar 5 ${escapeAttr(m.label)}">+</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- Paso 3: Temática y notas -->
+          <div class="page-card quoter-step-block">
+            <div class="quoter-step-head">
+              <span class="quoter-step-num">${isCustomWa ? '2' : '3'}</span>
+              <div>
+                <h2>Temática o detalles</h2>
+                <p>Opcional — cuéntanos el estilo de tu celebración</p>
+              </div>
+            </div>
+            <div class="quoter-form-stack">
+              <div class="field-group">
+                <label class="field-label" for="evTheme">Tema o colores del evento (opcional)</label>
+                <input class="input" type="text" id="evTheme" placeholder="Ej: Baby shower celeste pastel y blanco, grado dorado..." value="${escapeAttr(eventQuoteState.theme)}">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="evNotes">Notas adicionales (opcional)</label>
+                <textarea class="textarea" id="evNotes" placeholder="Ej: Hora exacta del evento, indicar si necesitas montaje...">${escapeHtml(eventQuoteState.notes)}</textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="page-card cake-quote-summary" id="evSummaryCard" aria-live="polite">
+          ${renderSummaryInner()}
+        </aside>
+      </section>
+    </div>
+  `;
+
+  const bindSummaryActions = () => {
+    container.querySelector('#evGoCartBtn')?.addEventListener('click', () => callbacks.navigate('cart'));
+    container.querySelector('#evAddBtn')?.addEventListener('click', () => {
+      if (!currentSize || isPaused || getCurTotal() !== reqTotal) return;
+      const mixArr = mixItems
+        .filter((m) => (eventQuoteState.mixCounts[m.id] || 0) > 0)
+        .map((m) => ({ label: m.label, qty: eventQuoteState.mixCounts[m.id] }));
+
+      addToCart({
+        productId: effEvent.id,
+        name: effEvent.name,
+        image: effEvent.image,
+        sizeLabel: currentSize.label,
+        unitPrice: Number(currentSize.price),
+        qty: 1,
+        flavor: '',
+        filling: '',
+        cakeColor: eventQuoteState.theme.trim(),
+        forWhom: eventQuoteState.theme.trim(),
+        referencePhoto: '',
+        extra: '',
+        dedication: '',
+        notes: eventQuoteState.notes.trim(),
+        mix: mixArr
+      });
+      callbacks.onCartUpdated();
+      callbacks.showToast(`Agregado: ${effEvent.name} (${currentSize.label})`, 'success');
+      updateSummaryOnly();
+    });
+  };
+
+  const updateSummaryOnly = () => {
+    const summaryEl = container.querySelector('#evSummaryCard');
+    if (summaryEl) {
+      summaryEl.innerHTML = renderSummaryInner();
+      bindSummaryActions();
+    }
+  };
+
+  container.querySelector('#backHomeBtn')?.addEventListener('click', () => callbacks.navigate('store'));
+
+  container.querySelectorAll('[data-ev-size]').forEach((card) => {
+    card.addEventListener('click', () => {
+      eventQuoteState.sizeId = card.dataset.evSize;
+      const nextSize = sizes.find((s) => s.id === eventQuoteState.sizeId);
+      if (nextSize && getCurTotal() > (nextSize.requiredTotal || 0)) {
+        mixItems.forEach((m) => { eventQuoteState.mixCounts[m.id] = 0; });
+      }
+      renderEventosPage(container, cat, settings, callbacks);
+    });
+  });
+
+  container.querySelector('#evMixBalancedBtn')?.addEventListener('click', () => {
+    if (!reqTotal || !mixItems.length) return;
+    mixItems.forEach((m) => { eventQuoteState.mixCounts[m.id] = 0; });
+    const units = Math.floor(reqTotal / 5);
+    const base = Math.floor(units / mixItems.length);
+    const rem = units % mixItems.length;
+    mixItems.forEach((m, i) => {
+      eventQuoteState.mixCounts[m.id] = (base + (i < rem ? 1 : 0)) * 5;
+    });
+    renderEventosPage(container, cat, settings, callbacks);
+  });
+
+  container.querySelector('#evMixClearBtn')?.addEventListener('click', () => {
+    mixItems.forEach((m) => { eventQuoteState.mixCounts[m.id] = 0; });
+    renderEventosPage(container, cat, settings, callbacks);
+  });
+
+  container.querySelectorAll('[data-ev-minus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.evMinus;
+      eventQuoteState.mixCounts[id] = Math.max(0, (eventQuoteState.mixCounts[id] || 0) - 5);
+      renderEventosPage(container, cat, settings, callbacks);
+    });
+  });
+
+  container.querySelectorAll('[data-ev-plus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.evPlus;
+      if (getCurTotal() + 5 <= reqTotal) {
+        eventQuoteState.mixCounts[id] = (eventQuoteState.mixCounts[id] || 0) + 5;
+        renderEventosPage(container, cat, settings, callbacks);
+      }
+    });
+  });
+
+  container.querySelector('#evTheme')?.addEventListener('input', (e) => {
+    eventQuoteState.theme = e.target.value;
+    updateSummaryOnly();
+  });
+  container.querySelector('#evNotes')?.addEventListener('input', (e) => {
+    eventQuoteState.notes = e.target.value;
+    updateSummaryOnly();
+  });
+
+  bindSummaryActions();
+}
+
+// ---------- Subpágina: POSTRES DE TEMPORADA (con filtros por ocasión y 🎁 en título) ----------
+function renderTemporadaPage(container, cat, settings, callbacks) {
+  const allItems = PRODUCTS
+    .filter((p) => p.category === 'temporada')
+    .map((p) => getEffectiveProduct(p, settings));
+
+  const filters = [
+    { id: 'all', label: 'Todos' },
+    { id: 'navidad', label: 'Navidad' },
+    { id: 'madre', label: 'Día de la Madre' },
+    { id: 'especiales', label: 'Fechas especiales' }
+  ];
+
+  const matchFilter = (p) => {
+    if (temporadaFilter === 'all') return true;
+    const hay = `${p.id} ${p.name} ${p.badge}`.toLowerCase();
+    if (temporadaFilter === 'navidad') return hay.includes('navidad');
+    if (temporadaFilter === 'madre') return hay.includes('madre');
+    return hay.includes('san valent') || hay.includes('fechas') || hay.includes('mujer') || hay.includes('hombre');
+  };
+
+  const visibleItems = allItems.filter(matchFilter);
+
+  container.innerHTML = `
+    <div class="container">
+      <div class="subpage-header">
+        <button class="btn btn-ghost btn-sm" id="backHomeBtn">← Volver al inicio</button>
+        <div class="subpage-title-row">
+          <div>
+            <h1>🎁 Postres de Temporada</h1>
+            <p>${escapeHtml(cat.desc)}</p>
+          </div>
+        </div>
+        <div class="temporada-filter-row" role="tablist" aria-label="Filtrar por ocasión">
+          ${filters.map((f) => `
+            <button type="button" role="tab" aria-selected="${temporadaFilter === f.id}" class="agenda-pill ${temporadaFilter === f.id ? 'is-active' : ''}" data-temp-filter="${f.id}">
+              ${escapeHtml(f.label)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      ${visibleItems.length ? `
+        <div class="products-grid products-grid--catalog">
+          ${visibleItems.map((p) => renderProductCard(p, { showQuickAdd: true })).join('')}
+        </div>
+      ` : `
+        <div class="empty-state">
+          <h4>No hay paquetes en esta ocasión por ahora</h4>
+          <p>Prueba seleccionar otra fecha o "Todos".</p>
+        </div>
+      `}
+    </div>
+  `;
+
+  container.querySelector('#backHomeBtn')?.addEventListener('click', () => callbacks.navigate('store'));
+  container.querySelectorAll('[data-temp-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      temporadaFilter = btn.dataset.tempFilter;
+      renderTemporadaPage(container, cat, settings, callbacks);
+    });
+  });
+  container.querySelectorAll('[data-quick-add]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const prod = allItems.find((x) => x.id === btn.dataset.quickAdd);
+      if (!prod || prod.paused) return;
+      const firstSize = prod.sizes?.[0] || { label: 'Paquete cerrado', price: prod.price };
+      addToCart({
+        productId: prod.id,
+        name: prod.name,
+        image: prod.image,
+        sizeLabel: firstSize.label,
+        unitPrice: Number(firstSize.price),
+        qty: 1,
+        flavor: '',
+        filling: '',
+        cakeColor: '',
+        forWhom: '',
+        referencePhoto: '',
+        extra: '',
+        dedication: '',
+        notes: '',
+        mix: null
+      });
+      callbacks.onCartUpdated();
+      callbacks.showToast(`Agregado: 1 ${prod.name}`, 'success');
+    });
+  });
+  container.querySelectorAll('[data-product-id]').forEach((card) => {
+    card.addEventListener('click', () => openProductModal(card.dataset.productId, callbacks));
+  });
 }
 
 function openPhotoLightbox(src, title) {
@@ -1102,9 +1577,10 @@ export function openProductModal(productId, callbacks) {
     return;
   }
 
+  const isPaused = Boolean(product.paused);
   const totalStock = product.trackStock ? (getProductStock(product.id) ?? 0) : null;
   const alreadyInCart = product.trackStock ? getCartQtyForProduct(product.id) : 0;
-  const maxAddable = product.trackStock ? Math.max(0, totalStock - alreadyInCart) : 99;
+  const maxAddable = isPaused ? 0 : product.trackStock ? Math.max(0, totalStock - alreadyInCart) : 99;
   const isCake = product.category === 'pasteles';
 
   let selectedSizeIdx = 0;
@@ -1136,7 +1612,7 @@ export function openProductModal(productId, callbacks) {
     const reqTotal = getRequiredTotal();
     const curTotal = getCurrentMixTotal();
     const boxIncomplete = product.isBox && curTotal !== reqTotal;
-    const outOfStock = product.trackStock && maxAddable <= 0;
+    const outOfStock = isPaused || (product.trackStock && maxAddable <= 0);
     const lineTotal = Number(currentSize.price) * Math.max(1, qty);
     const waQuoteUrl = buildWhatsAppQuoteUrl(
       isCake ? `${product.name} (+15 porciones, otro bizcocho o diseño elaborado)` : `Disponibilidad de ${product.name}`,
@@ -1184,12 +1660,14 @@ export function openProductModal(productId, callbacks) {
             <div class="pm-options">
               ${outOfStock ? `
                 <div class="allergen-danger-box" style="margin-top:0;">
-                  ${totalStock <= 0
-                    ? '😔 ¡Agotado por hoy! Escríbenos por WhatsApp para avisarte cuando vuelva a salir stock.'
-                    : `Ya agregaste las últimas ${alreadyInCart} unidades disponibles a tu carrito.`}
+                  ${isPaused
+                    ? 'No disponible temporalmente. Escríbenos por WhatsApp para consultar próximas fechas.'
+                    : totalStock <= 0
+                      ? '¡Agotado por hoy! Escríbenos por WhatsApp para avisarte cuando vuelva a salir stock.'
+                      : `Ya agregaste las últimas ${alreadyInCart} unidades disponibles a tu carrito.`}
                 </div>
                 <a class="btn btn-whatsapp btn-sm" href="${waQuoteUrl}" target="_blank" rel="noopener">
-                  📲 Consultar reposición por WhatsApp
+                  Consultar disponibilidad por WhatsApp
                 </a>
               ` : ''}
 
@@ -1358,7 +1836,7 @@ export function openProductModal(productId, callbacks) {
             </div>
             <button class="btn btn-primary" id="pmAddBtn" ${outOfStock || boxIncomplete ? 'disabled' : ''}>
               ${outOfStock
-                ? 'Agotado por hoy'
+                ? (isPaused ? 'No disponible' : 'Agotado por hoy')
                 : boxIncomplete
                   ? `Elige ${reqTotal - curTotal} más para continuar`
                   : `Agregar al pedido · ${formatCurrency(lineTotal)}`}

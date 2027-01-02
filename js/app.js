@@ -73,6 +73,7 @@ function navigate(view, opts = {}) {
   const main = document.getElementById('appMain');
   if (!main) return;
 
+  main.classList.remove('view-enter');
   if (view === 'store') renderStorefront(main, callbacks);
   else if (view === 'category') renderCategoryPage(main, currentCategoryId, callbacks);
   else if (view === 'cart') renderCartView(main, callbacks);
@@ -80,6 +81,8 @@ function navigate(view, opts = {}) {
   else if (view === 'lookup') renderLookup(main, callbacks);
   else if (view === 'admin') renderAdmin(main, callbacks);
 
+  void main.offsetWidth;
+  main.classList.add('view-enter');
   updateBadges();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
